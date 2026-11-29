@@ -3,11 +3,22 @@ from __future__ import annotations
 
 from .autotrader import Autotrader
 from .base import CarRecord, ListingPage, SiteAdapter, SiteRules
+from .carandclassic import CarAndClassic
+from .collectingcars import CollectingCars
+from .dealers import ChilternAston, JustAstons, McGurk, NicholasMee
+from .parkers import Parkers
 from .pistonheads import PistonHeads
 
 ADAPTERS: dict[str, SiteAdapter] = {
     "autotrader": Autotrader(),
     "pistonheads": PistonHeads(),
+    "collectingcars": CollectingCars(),
+    "carandclassic": CarAndClassic(),
+    "parkers": Parkers(),
+    "nicholasmee": NicholasMee(),
+    "mcgurk": McGurk(),
+    "chilternaston": ChilternAston(),
+    "justastons": JustAstons(),
 }
 
 

@@ -216,3 +216,141 @@ def test_every_adapter_is_configurable():
     cfg = config.from_dict({"sites": {name: {"terms": "allowed"} for name in ADAPTERS}})
     for name, rules in cfg.sites.items():
         assert rules.base_url.startswith("https://"), name
+
+
+# --------------------------------------------------------------------------- other sites
+
+DB9 = {"name": "db9", "make": "Aston Martin", "model": "DB9", "max_pages": 5}
+
+
+def parse(site, fixture_name, url=None, search=DB9):
+    a = get_adapter(site)
+    base = a.default_base_url
+    url = url or a.search_url(search, 1, base)
+    records, pages = a.parse_results(fixture(fixture_name), url, base)
+    return a, records, pages, [r for r in records if a.keep(r, search)]
+
+
+def summary(r):
+    return (r.site_listing_id, r.year, r.price_gbp, r.mileage, r.raw.get("status"))
+
+
+def test_search_urls_for_each_site():
+    urls = {name: get_adapter(name).search_url({**DB9, "site": name}, 1, get_adapter(name).default_base_url)
+            for name in ADAPTERS if name != "autotrader"}
+    assert urls == {
+        "pistonheads": "https://www.pistonheads.com/buy/search?make-id=14",
+        "collectingcars": "https://collectingcars.com/buy?query=db9",
+        "carandclassic": "https://www.carandclassic.com/aston-martin/db9",
+        "parkers": "https://www.parkers.co.uk/aston-martin/db9/for-sale/",
+        "nicholasmee": "https://www.nicholasmee.co.uk/aston-martin-car-sales/",
+        "mcgurk": "https://mcgurk.com/used-aston-martins-for-sale/",
+        "chilternaston": "https://www.chilternaston.co.uk/aston-martin-sales/for-sale/",
+        "justastons": "https://justastons.co.uk/used-car-sales/",
+    }
+    cc = get_adapter("collectingcars")
+    assert cc.search_url({**DB9, "stage": "sold"}, 2, cc.default_base_url) == "https://collectingcars.com/sold?query=db9&page=2"
+    mg = get_adapter("mcgurk")
+    assert mg.search_url({**DB9, "stock": "sold"}, 3, mg.default_base_url) == \
+        "https://mcgurk.com/used-aston-martins-for-sale/recently-sold/page/3/"
+    # dealer stock is one page, so there is no page 2 URL to read
+    assert get_adapter("chilternaston").search_url(DB9, 2, "https://www.chilternaston.co.uk") == \
+        "https://www.chilternaston.co.uk/aston-martin-sales/for-sale/"
+
+
+def test_mcgurk_stock_and_sold():
+    a, records, pages, kept = parse("mcgurk", "mcgurk_stock.html")
+    assert [summary(r) for r in records] == [
+        ("1964-aston-martin-db5", 1964, 599850, None, None),
+        ("aston-martin-db9-volante-2008", 2008, 42850, None, "reserved"),
+        ("aston-martin-db9-volante-2005", 2005, 35850, None, "reserved"),
+    ]
+    assert [r.title for r in kept] == ["Aston Martin DB9 Volante 2008", "Aston Martin DB9 Volante 2005"]
+    assert kept[0].seller_name == "McGurk Performance Cars" and kept[0].seller_type == "Dealer"
+    url = a.search_url({**DB9, "stock": "sold"}, 1, a.default_base_url)
+    _, sold, pages, kept = parse("mcgurk", "mcgurk_sold.html", url=url)
+    assert pages == 31
+    assert [summary(r) for r in sold] == [("2009-aston-martin-db9-coupe", 2009, 38850, None, "sold"),
+                                          ("1963-aston-martin-db5-lhd-for-sale", 1963, None, None, "sold")]
+    assert [r.site_listing_id for r in kept] == ["2009-aston-martin-db9-coupe"]
+    page = a.parse_listing(fixture("mcgurk_listing.html"), "https://mcgurk.com/aston-martin-for-sale/aston-martin-db9-volante-2008/")
+    assert (page.gone, page.price_gbp, page.fields["mileage"], page.fields["previous_owners"], page.fields["year"]) == \
+        (False, 42850, 11733, 2, 2008)
+
+
+def test_chiltern_stock():
+    _, records, _, kept = parse("chilternaston", "chiltern_stock.html")
+    assert [summary(r) for r in records] == [
+        ("2019-aston-martin-rapide-amr", 2019, 139850, 5400, None),
+        ("2007-aston-martin-db9-coupe", 2007, 34850, 37850, None),
+        ("2006-aston-martin-db9-volante", 2006, None, 52000, "deposit taken"),
+    ]
+    assert records[1].title == "2007 Aston Martin DB9 Coupe"
+    assert len(kept) == 2
+
+
+def test_nicholas_mee_stock_skips_enquiry_and_search_links():
+    _, records, _, kept = parse("nicholasmee", "nicholasmee_stock.html")
+    assert [summary(r) for r in records] == [("20901089", 1970, 399999, 41000, None), ("21781978", 2016, 84950, 14200, None)]
+    assert records[0].previous_owners == 3
+    assert [r.site_listing_id for r in kept] == ["21781978"]
+
+
+def test_just_astons_space_separated_prices_and_sold_cards_dropped():
+    _, records, _, kept = parse("justastons", "justastons_stock.html")
+    assert [summary(r) for r in records] == [("aston-martin-db9-coupe", 2006, 31500, 48000, None)]
+    assert kept == records
+
+
+def test_collecting_cars_live_and_sold():
+    _, live, _, kept = parse("collectingcars", "collectingcars_live.html")
+    (lot,) = kept
+    assert summary(lot) == ("2007-aston-martin-db9-17", 2007, 11750, 21390, "live")
+    assert lot.raw["bids"] == 30 and lot.seller_location == "Norfolk" and lot.subtitle == "Current bid"
+    a = get_adapter("collectingcars")
+    url = a.search_url({**DB9, "stage": "sold"}, 1, a.default_base_url)
+    _, sold, pages, _ = parse("collectingcars", "collectingcars_sold.html", url=url)
+    assert pages == 3
+    assert [summary(r) for r in sold] == [
+        ("2007-aston-martin-db9-16", 2007, 21001, None, "sold"),
+        ("2013-aston-martin-db9-4", 2013, None, None, "sold"),
+        ("2016-aston-martin-db9-gt-007-bond-edition", 2016, 85000, 13290, "sold"),
+    ]
+    assert sold[0].raw["ended"] == "2026-11-02" and sold[1].raw.get("price_hidden")
+
+
+def test_parkers_results():
+    _, records, pages, kept = parse("parkers", "parkers_results.html")
+    assert [summary(r) for r in records] == [("73012345", 2008, 28970, 64165, None), ("73099999", 2016, 76900, 9335, None)]
+    assert pages == 4 and len(kept) == 2
+    with pytest.raises(at.SelectorError):
+        get_adapter("parkers").parse_results("<html><body>Parkers has 32 for sale</body></html>",
+                                             "https://www.parkers.co.uk/aston-martin/db9/for-sale/", "https://www.parkers.co.uk")
+
+
+def test_car_and_classic_results():
+    _, records, _, kept = parse("carandclassic", "carandclassic_results.html")
+    assert [summary(r) for r in records] == [
+        ("C2124006", 2008, 34995, 52000, None),
+        ("C1834846", 2005, 27500, 61400, None),
+        ("auction-2008-aston-martin-db9-8qEXP8", 2008, 30250, None, "sold"),
+    ]
+    assert len(kept) == 3
+
+
+def test_dealer_run_end_to_end_with_robots(tmp_path):
+    robots = ("User-agent: *\nDisallow: /wp-content/uploads/wc-logs/\nDisallow: /*?add-to-cart=\n"
+              "Disallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n\nUser-agent: *\nDisallow:\n")
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"mcgurk": {"terms": "allowed"}},
+        "searches": [{**DB9, "name": "mcgurk-db9", "site": "mcgurk", "alert_new": True}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    fetcher = FakeFetcher({"https://mcgurk.com/used-aston-martins-for-sale/": fixture("mcgurk_stock.html")},
+                          robots_txt={"https://mcgurk.com": robots})
+    result = run_site(conn, cfg, "mcgurk", cfg.searches, fetcher)
+    assert result.exit_code == 0 and result.seen == 2 and fetcher.loads == 1
+    events = [r["kind"] for r in conn.execute("SELECT kind FROM events").fetchall()]
+    assert events == ["new_listing", "new_listing"]
