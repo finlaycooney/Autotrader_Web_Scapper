@@ -81,3 +81,36 @@ def test_pacer_cap():
     p.wait(); p.wait()
     with pytest.raises(at.LoadLimitReached):
         p.wait()
+
+
+def test_extra_fields_from_cards():
+    yaris, aygo, rav4 = at.parse_results_page(html("results_testid.html"), "u")[0]
+    assert (yaris.full_service_history, yaris.previous_owners, yaris.seller_type) == ("Y", 2, "Dealer")
+    assert (yaris.seller_location, yaris.distance_miles) == ("Watford", 12.0)
+    assert yaris.write_off_category is None  # not mentioned on the card: unknown, not "no"
+    assert (aygo.write_off_category, aygo.seller_type, aygo.distance_miles) == ("Cat S", "Private", 3.5)
+    assert aygo.mileage == 61000  # "3.5 miles away" is not read as mileage
+    assert rav4.full_service_history is None and at.needs_details(rav4)
+
+
+def test_details_page_fills_only_blanks():
+    rav4 = at.parse_results_page(html("results_testid.html"), "u")[0][2]
+    found = at.apply_details(rav4, html("details_page.html"))
+    assert found >= 3
+    assert rav4.full_service_history == "N"  # "Service history: Part"; text inside <script> ignored
+    assert rav4.write_off_category == "None declared"
+    assert rav4.previous_owners == 1
+    assert rav4.seller_type == "Dealer"
+    assert rav4.details_checked == "Y"
+
+
+def test_details_page_without_mentions_defaults():
+    l = at.Listing(*([None] * 8))
+    at.apply_details(l, "<html><body><h1>Some car</h1></body></html>")
+    assert (l.full_service_history, l.write_off_category) == ("N", "None declared")
+    assert l.previous_owners is None
+
+
+@pytest.mark.parametrize("text,cat", [("Category N", "Cat N"), ("CAT S repaired", "Cat S"), ("Cat D", "Cat D"), ("Caterham Seven", None)])
+def test_write_off_regex(text, cat):
+    assert at.parse_extras(text).get("write_off_category") == cat

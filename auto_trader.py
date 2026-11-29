@@ -86,6 +86,13 @@ class Listing:
     mileage: int | None
     fuel_type: str | None
     url: str | None
+    full_service_history: str | None = None  # "Y", "N", or blank when unknown
+    write_off_category: str | None = None  # "Cat S", "Cat N", ..., "None declared", or blank when unknown
+    previous_owners: int | None = None
+    seller_type: str | None = None  # "Dealer" or "Private"
+    seller_location: str | None = None  # town shown on the listing, e.g. "Watford"
+    distance_miles: float | None = None  # from the search postcode
+    details_checked: str = "N"  # "Y" when the listing page was visited
     search_postcode: str = ""
     search_make: str = ""
     search_fuel: str = ""
@@ -118,7 +125,21 @@ SPECS_SELECTORS = ['ul[data-testid="search-listing-specs"] li', '[data-testid*="
 PRICE_RE = re.compile(r"£\s?(\d{1,3}(?:,\d{3})+|\d+)")
 MONTHLY_RE = re.compile(r"^\s*(?:p/?m|/\s?mo|per month|a month|pcm|monthly)", re.I)
 YEAR_RE = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
-MILES_RE = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)\s*miles\b", re.I)
+MILES_RE = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)\s*miles\b(?!\s*away)", re.I)
+LOCATION_RE = re.compile(r"([A-Z][A-Za-z'.-]+(?:[ -][A-Z][A-Za-z'.-]+){0,3})\s*\(\s*(\d+(?:\.\d+)?)\s*miles?\s*\)")
+DISTANCE_RE = re.compile(r"\(?(\d+(?:\.\d+)?)\s*miles?\)?\s*away|\((\d+(?:\.\d+)?)\s*miles?\)", re.I)
+FSH_RE = re.compile(r"\bfull\s+(?:dealer\s+|manufacturer\s+)?service\s+history\b|\bF\.?S\.?H\b", re.I)
+SERVICE_KV_RE = re.compile(r"\bservice\s+history[\s:|]*(full|part(?:ial)?|none|no)\b", re.I)
+PART_SERVICE_RE = re.compile(r"\b(?:part(?:ial)?|some)\s+service\s+history\b|\bno\s+service\s+history\b", re.I)
+WRITE_OFF_RE = re.compile(r"\bcat(?:egory)?\.?\s*([ABCDNS])\b(?!\w)", re.I)
+NO_WRITE_OFF_RE = re.compile(
+    r"\bnot\s+(?:been\s+)?(?:recorded\s+as\s+)?written[\s-]off\b|\bwritten[\s-]off\s*:?\s*no\b|\bno\s+write[\s-]off\b", re.I
+)
+OWNERS_RE = re.compile(
+    r"\b(?:previous\s+)?owners?[\s:|]*(\d{1,2})\b|\b(\d{1,2})\s+(?:previous\s+)?owners?\b", re.I
+)
+PRIVATE_RE = re.compile(r"\bprivate\s+(?:seller|sale|advert)\b", re.I)
+DEALER_RE = re.compile(r"\b(?:trade\s+seller|dealer(?:ship)?|dealer\s+rating|customer\s+reviews?|\d+(?:\.\d)?\s+stars?)\b", re.I)
 LISTING_ID_RE = re.compile(r"/car-details/(\d+)")
 PAGES_RE = re.compile(r"Page\s+\d+\s+of\s+([\d,]+)", re.I)
 RESULT_COUNT_RE = re.compile(r"\b([1-9]\d{0,2}(?:,\d{3})*|[1-9]\d*)\s+(?:cars?|results?)\s+(?:found|available|for sale)", re.I)
@@ -199,7 +220,9 @@ def parse_card(card: Tag, base_url: str = BASE_URL) -> Listing:
     if fuel_m:
         fuel = next(f for f in FUEL_TYPES if f.lower() == fuel_m.group(1).lower())
 
+    extras = parse_extras(card.get_text(" | ", strip=True))
     return Listing(
+        **extras,
         listing_id=listing_id,
         title=title,
         subtitle=subtitle,
@@ -209,6 +232,69 @@ def parse_card(card: Tag, base_url: str = BASE_URL) -> Listing:
         fuel_type=fuel,
         url=url,
     )
+
+
+def parse_extras(text: str, is_details_page: bool = False) -> dict:
+    """Service history, write-off category, owners, seller type and distance from free text.
+
+    On a search card, a field that isn't mentioned stays blank (unknown). On a listing
+    page (is_details_page=True), a missing FSH or write-off mention is recorded as
+    "N" / "None declared", because those pages list them when they apply.
+    """
+    out: dict = {}
+    kv = SERVICE_KV_RE.search(text)
+    if kv:
+        out["full_service_history"] = "Y" if kv.group(1).lower() == "full" else "N"
+    elif FSH_RE.search(text):
+        out["full_service_history"] = "Y"
+    elif PART_SERVICE_RE.search(text) or is_details_page:
+        out["full_service_history"] = "N"
+
+    cat = WRITE_OFF_RE.search(text)
+    if cat:
+        out["write_off_category"] = f"Cat {cat.group(1).upper()}"
+    elif NO_WRITE_OFF_RE.search(text) or is_details_page:
+        out["write_off_category"] = "None declared"
+
+    owners = OWNERS_RE.search(text)
+    if owners:
+        out["previous_owners"] = int(owners.group(1) or owners.group(2))
+
+    if PRIVATE_RE.search(text):
+        out["seller_type"] = "Private"
+    elif DEALER_RE.search(text):
+        out["seller_type"] = "Dealer"
+
+    loc = LOCATION_RE.search(text)
+    dist = DISTANCE_RE.search(text)
+    if loc:
+        out["seller_location"] = loc.group(1)
+        out["distance_miles"] = float(loc.group(2))
+    elif dist:
+        out["distance_miles"] = float(dist.group(1) or dist.group(2))
+    return out
+
+
+DETAIL_FIELDS = ("full_service_history", "write_off_category", "previous_owners", "seller_type")
+
+
+def needs_details(l: Listing) -> bool:
+    return l.url is not None and any(getattr(l, f) is None for f in DETAIL_FIELDS)
+
+
+def apply_details(l: Listing, html: str) -> int:
+    """Fill blank fields from a listing page. Returns how many fields the page gave a real value for."""
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    text = soup.get_text(" | ", strip=True)
+    found = parse_extras(text)  # what the page actually mentions
+    filled = parse_extras(text, is_details_page=True)
+    for k, v in filled.items():
+        if getattr(l, k) is None:
+            setattr(l, k, v)
+    l.details_checked = "Y"
+    return sum(1 for k in DETAIL_FIELDS if k in found)
 
 
 def parse_total_pages(soup: BeautifulSoup) -> int | None:
@@ -378,10 +464,17 @@ class Writer:
         if new:
             self._w.writeheader()
 
+    @staticmethod
+    def key(r: Listing) -> str:
+        return r.listing_id or r.url or f"{r.title}|{r.price_gbp}|{r.year}|{r.mileage}"
+
+    def is_new(self, r: Listing) -> bool:
+        return self.key(r) not in self.seen
+
     def write(self, rows: list[Listing]) -> int:
         added = 0
         for r in rows:
-            key = r.listing_id or r.url or f"{r.title}|{r.price_gbp}|{r.year}|{r.mileage}"
+            key = self.key(r)
             if key in self.seen:
                 continue
             self.seen.add(key)
@@ -423,6 +516,28 @@ def fetch_page(driver, pacer: Pacer, url: str, max_retries: int) -> str:
         return html
 
 
+class DetailStats:
+    pages = 0
+    empty_streak = 0
+
+
+def fetch_details(driver, pacer, args, listings: list[Listing]) -> None:
+    """Visit listing pages for fields the search card didn't show. Uses the same pacing and cap."""
+    for l in listings:
+        html = fetch_page(driver, pacer, l.url, args.max_retries)
+        found = apply_details(l, html)
+        DetailStats.pages += 1
+        DetailStats.empty_streak = 0 if found else DetailStats.empty_streak + 1
+        log.debug("Details %s: %s field(s) found", l.url, found)
+        if DetailStats.empty_streak >= 10:
+            path = snapshot(html, "details_no_fields")
+            raise SelectorError(
+                "10 listing pages in a row showed no service history, owners, write-off or seller info. "
+                f"The listing page layout has probably changed; see {path} and the regexes near the top "
+                "of auto_trader.py."
+            )
+
+
 def scrape_search(driver, pacer, writer, args, postcode, make, fuel, year_from, year_to, start_page) -> None:
     page, total = max(1, int(start_page)), None
     while True:
@@ -444,7 +559,11 @@ def scrape_search(driver, pacer, writer, args, postcode, make, fuel, year_from, 
         stamp = datetime.now().isoformat(timespec="seconds")
         for l in listings:
             l.search_postcode, l.search_make, l.search_fuel, l.page, l.scraped_at = postcode, make, fuel, page, stamp
-        added = writer.write(listings)
+        try:
+            if args.details:
+                fetch_details(driver, pacer, args, [l for l in listings if writer.is_new(l) and needs_details(l)])
+        finally:
+            added = writer.write(listings)  # keep this page's rows even if the run stops mid-way
         log.info("Page %s/%s: %s listings, %s new (total %s)", page, total, len(listings), added, writer.count)
         if page >= total:
             return
@@ -482,6 +601,12 @@ def parse_args(argv=None):
     p.add_argument("--browser", choices=["firefox", "chrome"], default="firefox")
     p.add_argument("--browser-binary", help="Path to the browser executable, if not the default install")
     p.add_argument("--headless", action="store_true", help="Run the browser without a window")
+    p.add_argument(
+        "--details",
+        action="store_true",
+        help="Visit each new listing's page to fill service history, write-off, owners and seller type "
+        "when the search card doesn't show them. Uses many more page loads (about 1 per listing).",
+    )
     p.add_argument("--save-empty", action="store_true", help="Save HTML of searches with no results to debug/")
     p.add_argument("--base-url", default=BASE_URL, help=argparse.SUPPRESS)  # for testing against a mock site
     p.add_argument("-v", "--verbose", action="store_true")
