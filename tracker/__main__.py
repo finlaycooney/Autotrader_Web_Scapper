@@ -41,6 +41,9 @@ def main(argv=None) -> int:
     e.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
 
     sub.add_parser("status", help="Show what's tracked and the last runs")
+    pr = sub.add_parser("probe", help="Load page 1 of a saved search, save the HTML to debug/ and show what was read. Stores nothing")
+    pr.add_argument("search", help="Name of a saved search")
+    pr.add_argument("--show-browser", action="store_true")
     d = sub.add_parser("demo", help="Build a demo database with made-up history, to try the dashboard")
     d.add_argument("--path", default="data/demo.db")
 
@@ -62,6 +65,8 @@ def main(argv=None) -> int:
         cfg = config_mod.load(args.config)
     except config_mod.ConfigError as e:
         sys.exit(str(e))
+    if args.command == "probe":
+        return cmd_probe(cfg, args)
     conn = db.connect(cfg.database)
 
     if args.command == "run":
@@ -76,6 +81,58 @@ def main(argv=None) -> int:
     if args.command == "status":
         return cmd_status(conn)
     return 1
+
+
+def cmd_probe(cfg, args) -> int:
+    """Check one saved search against the live site: robots.txt, page 1, and what the adapter reads from it."""
+    import time
+
+    import auto_trader as at
+
+    from .sites import get_adapter
+
+    search = cfg.search(args.search)
+    rules = cfg.sites[search["site"]]
+    if not rules.terms_ok:
+        print(f"Not probing {search['site']}: its terms status in tracker.toml is '{rules.terms}'.")
+        return TERMS
+    adapter = get_adapter(search["site"])
+    url = adapter.search_url(search, 1, rules.base_url)
+    browser = dict(cfg.browser)
+    if args.show_browser:
+        browser["headless"] = False
+    fetcher = BrowserFetcher(rules, browser)
+    try:
+        print(f"Search URL: {url}")
+        html = fetcher.get(url)
+    except RobotsRefused as e:
+        print(f"Stopped: {e}")
+        return 1
+    except at.BlockedError as e:
+        print(f"Stopped: {e}")
+        return 2
+    finally:
+        fetcher.close()
+    out = Path("debug") / f"probe-{search['site']}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(html, encoding="utf-8")
+    print(f"Saved the page to {out}")
+    try:
+        records, total = adapter.parse_results(html, url, rules.base_url)
+    except at.SelectorError as e:
+        print(f"Couldn't read the page: {e}")
+        return 3
+    keep = getattr(adapter, "keep", None)
+    kept = [r for r in records if keep is None or keep(r, search)]
+    print(f"Found {len(records)} cars on page 1 ({len(kept)} match the search). Pages: {total or 'unknown'}")
+    for r in records:
+        mark = "  " if r in kept else "x "
+        bits = [r.site_listing_id, str(r.year or "?"), r.title or "?", f"£{r.price_gbp:,}" if r.price_gbp else "no price",
+                f"{r.mileage:,} mi" if r.mileage else "", r.raw.get("status", ""), r.seller_location or ""]
+        print(mark + " | ".join(b for b in bits if b))
+    next_url = adapter.search_url(search, 2, rules.base_url)
+    print(f"Page 2 would be: {next_url} (robots.txt {'allows' if fetcher.allowed(next_url) else 'DISALLOWS'} it)")
+    return 0
 
 
 def cmd_run(conn, cfg, args) -> int:

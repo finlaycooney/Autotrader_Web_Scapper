@@ -11,6 +11,52 @@ jitter = 4                 # plus a random 0..jitter seconds
 max_page_loads = 150       # per run, across all searches and watchlist checks
 allow_details = true       # let searches with details = true open listing pages
 
+# PistonHeads. Fin checked its terms on 2026-11-29. robots.txt is still checked for every page the
+# tracker loads, and a disallowed page is never opened.
+[sites.pistonheads]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 60
+allow_details = true
+
+# The sites below were approved by Fin on 2026-11-29 after checking their terms. robots.txt is checked
+# for every page on every site; anything it disallows is skipped.
+[sites.collectingcars]
+terms = "allowed"
+delay = 8                  # robots.txt asks for at least 1 second
+jitter = 4
+max_page_loads = 30
+
+[sites.carandclassic]
+terms = "allowed"          # robots.txt couldn't be checked from the cloud; it's checked on every run
+delay = 8
+jitter = 4
+max_page_loads = 30
+
+[sites.parkers]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 30
+
+# Specialist dealers: one stock page each, so one page load per run.
+[sites.nicholasmee]
+terms = "allowed"
+max_page_loads = 10
+
+[sites.mcgurk]
+terms = "allowed"
+max_page_loads = 10
+
+[sites.chilternaston]
+terms = "allowed"
+max_page_loads = 10
+
+[sites.justastons]
+terms = "allowed"
+max_page_loads = 10
+
 [browser]
 name = "firefox"           # or "chrome"
 headless = true
@@ -43,6 +89,84 @@ postcode = "W9 1HP"
 max_pages = 5              # DB9s are rare; 5 pages is plenty and keeps each run short
 details = false            # true: open each new car's page for service history, owners, write-off (1 extra load per car)
 alert_new = true           # send an alert when a new car appears in this search
+
+[[searches]]
+name = "pistonheads-db9"
+site = "pistonheads"
+make = "Aston Martin"      # becomes make-id=14; other makes need a pasted `url`
+model = "DB9"              # cards whose title doesn't mention DB9 are left out
+# Best: tick DB9 Coupe and DB9 Volante on pistonheads.com/buy and paste the address bar here, so the site
+# does the filtering and the tracker reads 2-3 pages instead of the whole Aston Martin list.
+# url = "https://www.pistonheads.com/buy/search?make-id=14&..."
+max_pages = 5
+details = false
+alert_new = true
+
+[[searches]]
+name = "collectingcars-db9-live"   # live auctions; the price is the current bid
+site = "collectingcars"
+model = "DB9"              # becomes ?query=db9
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "collectingcars-db9-sold"   # auction results: final prices, where shown without signing in
+site = "collectingcars"
+model = "DB9"
+stage = "sold"
+max_pages = 3              # about 40 lots a page, newest first
+
+[[searches]]
+name = "carandclassic-db9"
+site = "carandclassic"
+make = "Aston Martin"
+model = "DB9"              # the default URL (/aston-martin/db9) is a guess: paste a search URL as `url` if it's wrong
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "parkers-db9"
+site = "parkers"
+make = "Aston Martin"
+model = "DB9"
+max_pages = 4
+alert_new = true
+
+# The dealer searches read the whole stock page and keep cars whose title says DB9.
+[[searches]]
+name = "nicholasmee-db9"
+site = "nicholasmee"
+model = "DB9"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "mcgurk-db9"
+site = "mcgurk"
+model = "DB9"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "mcgurk-db9-sold"   # McGurk's recently-sold page shows sold prices
+site = "mcgurk"
+model = "DB9"
+stock = "sold"
+max_pages = 3
+
+[[searches]]
+name = "chilternaston-db9"
+site = "chilternaston"
+model = "DB9"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "justastons-db9"
+site = "justastons"
+model = "DB9"
+max_pages = 1
+alert_new = true
 
 # Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
 # [[watchlist]]

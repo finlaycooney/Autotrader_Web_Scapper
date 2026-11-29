@@ -61,6 +61,9 @@ BLOCK_MARKERS = [
     "too many requests",
 ]
 
+# Block and challenge pages are short. Longer pages that mention a marker in passing are treated as real.
+BLOCK_PAGE_MAX_CHARS = 4000
+
 log = logging.getLogger("autotrader")
 
 
@@ -311,9 +314,21 @@ def detect_block(html: str, title: str = "") -> str | None:
     soup = BeautifulSoup(html, "html.parser")
     if find_cards(soup):
         return None  # real results on the page; ignore stray words like "captcha" in scripts
-    haystack = (title + " " + soup.get_text(" ", strip=True)).lower()
+    page_title = title or (soup.title.get_text(" ", strip=True) if soup.title else "")
+    for tag in soup(["script", "style", "noscript", "template"]):
+        tag.decompose()
+    body = soup.get_text(" ", strip=True)
+    # "This site is protected by reCAPTCHA" sits on many normal pages with an enquiry form.
+    body = re.sub(r"protected by recaptcha|recaptcha (?:privacy|terms)", " ", body, flags=re.I)
+    lowered_title = page_title.lower()
     for marker in BLOCK_MARKERS:
-        if marker in haystack:
+        if marker in lowered_title:
+            return marker
+    if len(body) > BLOCK_PAGE_MAX_CHARS:
+        return None  # a full page of content, not a challenge page
+    lowered = body.lower()
+    for marker in BLOCK_MARKERS:
+        if marker in lowered:
             return marker
     return None
 

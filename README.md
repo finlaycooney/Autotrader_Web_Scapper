@@ -135,6 +135,7 @@ Run every command from this folder.
 | `python -m tracker watch add <advert URL> --target 30000` | Watch a car. It's checked on every run, even if no search shows it |
 | `python -m tracker watch list` / `watch remove <URL>` | Show or remove watched cars |
 | `python -m tracker status` | What's tracked and how the last runs went |
+| `python -m tracker probe pistonheads-db9` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
 | `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history, to try the dashboard |
 
 Exit codes match `auto_trader.py` (0 fine, 1 errors, 2 blocked, 3 layout changed), plus 4 when a site's terms aren't marked allowed.
@@ -189,7 +190,31 @@ The computer needs to be on at the scheduled time.
 
 **Windows (Task Scheduler):** create a basic task that runs daily. Set the program to `C:\path\to\venv\Scripts\python.exe`, the arguments to `-m tracker run`, and "Start in" to the repository folder.
 
+### Sites
+
+| Site | Name in `tracker.toml` | What it reads |
+| --- | --- | --- |
+| Autotrader | `autotrader` | Search results and adverts. Its robots.txt currently disallows both, so the tracker won't load them |
+| PistonHeads | `pistonheads` | Search results (`/buy/search`) and adverts (`/buy/listing/...`) |
+| Collecting Cars | `collectingcars` | Live auctions (`/buy?query=db9`, price is the current bid) and results (`stage = "sold"`, `/sold?query=db9`). Many sold prices need a sign-in and are stored without a price |
+| Car & Classic | `carandclassic` | Classifieds and auctions. Not checked from here (the site refused the cloud), so the default URL is a guess: paste a search URL as `url` |
+| Parkers | `parkers` | Dealer cars for sale (`/<make>/<model>/for-sale/`). Its valuations aren't adverts, so they aren't tracked |
+| Nicholas Mee | `nicholasmee` | The stock page. robots.txt disallows its search, so that isn't used. The page loads more cars with a button the tracker doesn't press, so it may only see the first few |
+| McGurk | `mcgurk` | The stock page, and `stock = "sold"` for the recently-sold pages, which show sold prices |
+| Chiltern Aston Centre | `chilternaston` | The stock page. "Deposit Taken" cars are kept, with no price |
+| Just Astons | `justastons` | The stock page. Sold cars are left out |
+
+Dealer sites list every model on one page, so their searches keep only cars whose title contains the search's `model`. You can also set `title_contains = ["DB9", "DB 9"]` on any search.
+
+### robots.txt
+
+Every page the tracker loads is checked against that site's robots.txt first, not only the first page of a run:
+
+- Rules for `User-agent: *` apply, including the `*` and `$` wildcards (RFC 9309). Python's built-in parser ignores wildcards, so it isn't used.
+- A disallowed search page skips that search and the run reports it. A disallowed advert page is skipped and logged, and the rest of the run carries on.
+- If robots.txt can't be fetched, or returns 401 or 403, nothing on that site is loaded.
+- A `Crawl-delay` raises the delay between pages if it is longer than the site's `delay`.
+
 ### Adding another site
 
-Write an adapter in `tracker/sites/` with the same methods as `autotrader.py` (`search_url`, `parse_results`, `parse_listing`, `listing_id_from_url`). Register it in `tracker/sites/__init__.py` and add a `[sites.<name>]` section with `terms = "unchecked"` until you've checked that site's terms. Everything else (storage, matching, alerts, dashboard) works unchanged.
-
+Most sites are a list of cards that each link to one car. For those, subclass `CardSite` in `tracker/sites/generic.py`: set the listing-URL pattern, the search path and the page parameter, and override `refine` for anything site-specific. `pistonheads.py` is a short example. Register it in `tracker/sites/__init__.py` and add a `[sites.<name>]` section with `terms = "unchecked"` until you've checked that site's terms. Then run `python -m tracker probe <search>` to see what it reads from the live site. Everything else (storage, matching, alerts, dashboard) works unchanged.

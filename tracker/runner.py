@@ -12,6 +12,7 @@ import auto_trader as at
 from . import db
 from .config import Config
 from .matching import find_or_create_vehicle
+from .robots import RobotsRefused
 from .sites import CarRecord, SiteAdapter, SiteRules, get_adapter
 
 log = logging.getLogger("tracker")
@@ -55,6 +56,7 @@ class Tracker:
         self.adapter: SiteAdapter = get_adapter(site)
         self.rules = cfg.sites.get(site) or SiteRules(base_url=self.adapter.default_base_url)
         self.started_at = db.now()
+        self._skipped: set[str] = set()
         if check_terms and not self.rules.terms_ok:
             raise TermsNotAllowed(
                 f"Not running {site}: its terms status in tracker.toml is '{self.rules.terms}'. "
@@ -179,16 +181,22 @@ class Tracker:
         run_id = db.start_run(conn, self.site, search["name"])
         loads_before, seen, new, complete, code, error = self.fetcher.loads, 0, 0, False, OK, None
         try:
-            page, total = 1, None
+            page, total, seen_ids = 1, None, set()
+            keep = getattr(self.adapter, "keep", None)
             while True:
                 url = self.adapter.search_url(search, page, self.rules.base_url)
                 html = self.fetcher.get(url)
                 records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
-                if total is None:
-                    total = min(found_total or 1, at.SITE_MAX_PAGES)
-                if not records:
+                # Sites that only link the next few pages reveal more as we go, so the total can grow.
+                total = max(total or 1, min(found_total or 1, at.SITE_MAX_PAGES))
+                ids = {r.site_listing_id for r in records}
+                if not records or (page > 1 and ids <= seen_ids):
+                    # an empty page, or the site showing the last page again: we've reached the end
                     complete = True
                     break
+                seen_ids |= ids
+                if keep is not None:
+                    records = [r for r in records if keep(r, search)]
                 for rec in records:
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
                         self._fill_details(rec)
@@ -243,11 +251,23 @@ class Tracker:
         )
 
     def _fill_details(self, rec: CarRecord) -> None:
+        if not self._may_load(rec.url):
+            return
         html = self.fetcher.get(rec.url)
         page = self.adapter.parse_listing(html, self.fetcher.current_url)
         for k, v in page.fields.items():
             if getattr(rec, k, None) is None:
                 setattr(rec, k, v)
+
+    def _may_load(self, url: str) -> bool:
+        """robots.txt check for optional pages (listing pages). Skips the page rather than stopping the run."""
+        allowed = getattr(self.fetcher, "allowed", None)
+        if allowed is None or allowed(url):
+            return True
+        if url not in self._skipped:
+            self._skipped.add(url)
+            log.warning("Skipping %s: robots.txt disallows it.", url)
+        return False
 
     def _mark_unseen(self, search: dict, search_id: int, run_id: int) -> None:
         """Cars this search used to show but didn't this time. After N complete runs in a row, they're 'missing'.
@@ -289,6 +309,8 @@ class Tracker:
         loads_before, code, error = self.fetcher.loads, OK, None
         try:
             for row in rows:
+                if not self._may_load(row["url"]):
+                    continue
                 html = self.fetcher.get(row["url"])
                 page = self.adapter.parse_listing(html, self.fetcher.current_url)
                 if page.gone:
@@ -343,7 +365,13 @@ def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[di
     sync_watchlist(conn, cfg)
     try:
         for search in searches:
-            seen, new, complete = tracker.run_search(search)
+            try:
+                seen, new, complete = tracker.run_search(search)
+            except RobotsRefused as e:
+                result.exit_code = max(result.exit_code, ERRORS)
+                result.messages.append(f"{search['name']}: skipped, {e}")
+                log.error("%s: %s", search["name"], e)
+                continue
             result.seen += seen
             result.new += new
             result.messages.append(f"{search['name']}: {seen} cars, {new} new{'' if complete else ' (incomplete)'}")
