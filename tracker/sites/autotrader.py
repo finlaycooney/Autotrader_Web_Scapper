@@ -1,13 +1,14 @@
 """Autotrader UK adapter. Parsing comes from auto_trader.py, so selector fixes there apply here too."""
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 from bs4 import BeautifulSoup
 
 import auto_trader as at
 
-from .base import CarRecord, ListingPage
+from .base import CarRecord, ListingPage, jsonld_vehicle
 
 # Saved-search keys that map straight onto Autotrader query parameters.
 # Only postcode, make, fuel-type and year-from/to are used by the original scraper. The others are
@@ -28,6 +29,10 @@ PARAM_NAMES = {
     "body_type": "body-type",
 }
 
+# Listing-page specs, only read next to their label so a stray "within 50 miles" isn't taken as mileage.
+LISTING_MILEAGE_RE = re.compile(r"\bmileage[\s:|]*(\d{1,3}(?:,\d{3})+|\d+)\s*miles\b", re.I)
+LISTING_YEAR_RE = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\s*\(\s*\d{2}\s*reg\s*\)", re.I)
+
 GONE_MARKERS = [
     "no longer available",
     "this advert has been removed",
@@ -41,6 +46,16 @@ GONE_MARKERS = [
 class Autotrader:
     name = "autotrader"
     default_base_url = at.BASE_URL
+    hosts = ("autotrader.co.uk",)
+
+    def page_kind(self, url: str) -> str | None:
+        """For browser capture: which of the user's open pages hold cars."""
+        path = urlparse(url).path
+        if "/car-details/" in path:
+            return "listing"
+        if path.startswith(at.SEARCH_PATH):
+            return "search"
+        return None
 
     def search_url(self, search: dict, page: int, base_url: str) -> str:
         if search.get("url"):
@@ -67,6 +82,7 @@ class Autotrader:
         return records, total
 
     def parse_listing(self, html: str, final_url: str) -> ListingPage:
+        structured = jsonld_vehicle(html)
         soup = BeautifulSoup(html, "html.parser")
         for tag in soup(["script", "style", "noscript"]):
             tag.decompose()
@@ -80,7 +96,27 @@ class Autotrader:
             if not at.MONTHLY_RE.match(text[m.end():]):
                 price = at._to_int(m.group(1))
                 break
+        if price is None:
+            price = structured.get("price_gbp")
         fields = at.parse_extras(text, is_details_page=True)
+        # Title, year and mileage, so a car first seen on its own page (not in a search) is described.
+        title = structured.get("title") or at._text(soup.select_one("h1"))
+        if title:
+            fields["title"] = title
+            fields["make"], fields["model"] = split_title(title)
+        for k in ("make", "model", "fuel", "colour", "vin", "seller_name"):
+            if structured.get(k):
+                fields[k] = structured[k]
+        miles = LISTING_MILEAGE_RE.search(text)
+        year = LISTING_YEAR_RE.search(text)
+        if structured.get("mileage") is not None:
+            fields["mileage"] = structured["mileage"]
+        elif miles:
+            fields["mileage"] = at._to_int(miles.group(1))
+        if structured.get("year"):
+            fields["year"] = structured["year"]
+        elif year:
+            fields["year"] = int(year.group(1))
         return ListingPage(gone=False, price_gbp=price, fields=fields)
 
     def listing_id_from_url(self, url: str) -> str | None:
