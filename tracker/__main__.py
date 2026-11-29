@@ -34,6 +34,15 @@ def main(argv=None) -> int:
     wr = wsub.add_parser("remove", help="Stop watching a car")
     wr.add_argument("url")
 
+    c = sub.add_parser("capture", help="Record cars from pages you open in Chrome (needs the browser extension)")
+    c.add_argument("--port", type=int, default=8765)
+    c.add_argument("--save-html", metavar="DIR", help="Also save every captured page here (for fixing selectors)")
+    c.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
+
+    im = sub.add_parser("import", help="Import a captures file exported from the browser extension")
+    im.add_argument("file")
+    im.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
+
     e = sub.add_parser("email", help="Read Autotrader alert emails into the tracker (never loads Autotrader's site)")
     e.add_argument("--days", type=int, help="How far back to look (default: [email] lookback_days)")
     e.add_argument("--file", action="append", type=Path, help="Read this .eml file or folder instead of the mailbox")
@@ -80,6 +89,18 @@ def main(argv=None) -> int:
         return code
     if args.command == "status":
         return cmd_status(conn)
+    if args.command in ("capture", "import"):
+        from . import capture
+
+        if args.command == "capture":
+            capture.serve(conn, cfg, port=args.port, save_html=Path(args.save_html) if args.save_html else None,
+                          send_alerts=not args.no_alerts)
+            return 0
+        out = capture.import_file(conn, cfg, Path(args.file), send_alerts=not args.no_alerts)
+        print(out.message)
+        for e in out.errors:
+            print(f"  skipped {e}")
+        return 0 if out.ok else 1
     return 1
 
 

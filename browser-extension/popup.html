@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Car Price Tracker</h1>
+  <p id="conn" class="status">Checking the tracker…</p>
+
+  <section>
+    <h2>This browser session</h2>
+    <p id="stats">Nothing captured yet.</p>
+    <p id="last" class="muted"></p>
+  </section>
+
+  <section id="queue-box" hidden>
+    <h2>Waiting to send</h2>
+    <p id="queue"></p>
+    <div class="row">
+      <button id="flush">Send now</button>
+      <button id="export">Export file</button>
+      <button id="clear" class="quiet">Clear</button>
+    </div>
+  </section>
+
+  <section>
+    <label class="row"><input type="checkbox" id="paused"> Pause capturing</label>
+    <p class="muted">Reads <span id="sites"></span> pages you open. It never opens or loads pages itself.</p>
+    <details>
+      <summary>Settings</summary>
+      <label>Tracker address <input id="endpoint" placeholder="http://127.0.0.1:8765"></label>
+      <button id="save">Save</button>
+    </details>
+  </section>
+  <script src="sites.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

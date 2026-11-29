@@ -51,7 +51,8 @@ def label(row) -> str:
 
 class Tracker:
     def __init__(self, conn: sqlite3.Connection, cfg: Config, site: str, fetcher, check_terms: bool = True):
-        """check_terms=False is for sources that never load the site's pages, such as alert emails."""
+        """check_terms=False is for sources that never load the site's pages: alert emails, and pages the user
+        opened by hand (browser capture). The site's terms flag gates automated runs only."""
         self.conn, self.cfg, self.site, self.fetcher = conn, cfg, site, fetcher
         self.adapter: SiteAdapter = get_adapter(site)
         self.rules = cfg.sites.get(site) or SiteRules(base_url=self.adapter.default_base_url)
@@ -67,7 +68,7 @@ class Tracker:
 
     def record(self, rec: CarRecord, run_id: int | None, search: dict | None, source: str = "search",
                seen_at: str | None = None) -> tuple[int, bool]:
-        """Store one sighting. Returns (listing_id, is_new). seen_at defaults to now (an email passes its date)."""
+        """Store one sighting. Returns (listing_id, is_new). seen_at defaults to now (an email or capture passes its time)."""
         conn, stamp = self.conn, seen_at or db.now()
         row = conn.execute(
             "SELECT * FROM listings WHERE site = ? AND site_listing_id = ?", (rec.site, rec.site_listing_id)

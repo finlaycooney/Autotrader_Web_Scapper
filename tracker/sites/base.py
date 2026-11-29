@@ -1,6 +1,7 @@
 """What every site adapter provides, and the common record they all produce."""
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
@@ -88,3 +89,92 @@ def normalise_reg(reg: str | None) -> str | None:
         return None
     r = re.sub(r"[^A-Za-z0-9]", "", reg).upper()
     return r or None
+
+
+VEHICLE_TYPES = {"car", "vehicle", "motorvehicle", "product"}
+
+
+def jsonld_vehicle(html: str) -> dict:
+    """CarRecord fields from a page's schema.org JSON-LD (Car / Vehicle / Product), if it has any.
+
+    Many car sites embed this for search engines. It's a cheap, layout-proof source of title, price,
+    mileage and year that any adapter can use.
+    """
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(tag.string or tag.get_text() or "")
+        except ValueError:
+            continue
+        for item in _walk(data):
+            types = item.get("@type")
+            types = {t.lower() for t in (types if isinstance(types, list) else [types]) if isinstance(t, str)}
+            if not types & VEHICLE_TYPES:
+                continue
+            out = _vehicle_fields(item)
+            if out.get("price_gbp") or out.get("mileage") or out.get("year"):
+                return out
+    return {}
+
+
+def _walk(data):
+    if isinstance(data, list):
+        for d in data:
+            yield from _walk(d)
+    elif isinstance(data, dict):
+        yield data
+        for key in ("@graph", "itemOffered", "mainEntity"):
+            if key in data:
+                yield from _walk(data[key])
+
+
+def _num(v) -> int | None:
+    if isinstance(v, dict):
+        v = v.get("value")
+    if v is None:
+        return None
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", str(v))
+    return int(float(m.group(0).replace(",", ""))) if m else None
+
+
+def _name(v) -> str | None:
+    if isinstance(v, dict):
+        v = v.get("name")
+    return str(v).strip() or None if v else None
+
+
+def _vehicle_fields(item: dict) -> dict:
+    out: dict = {}
+    if _name(item.get("name")):
+        out["title"] = _name(item["name"])
+    if _name(item.get("brand")) or _name(item.get("manufacturer")):
+        out["make"] = _name(item.get("brand")) or _name(item.get("manufacturer"))
+    if _name(item.get("model")):
+        out["model"] = _name(item["model"])
+    year = _num(item.get("vehicleModelDate") or item.get("productionDate") or item.get("modelDate"))
+    if year and 1900 < year < 2100:
+        out["year"] = year
+    miles = item.get("mileageFromOdometer")
+    if miles is not None:
+        unit = (miles.get("unitCode") or miles.get("unitText") or "") if isinstance(miles, dict) else ""
+        n = _num(miles)
+        if n is not None:
+            out["mileage"] = round(n / 1.609344) if str(unit).upper() in ("KMT", "KM") else n
+    if _name(item.get("fuelType")):
+        out["fuel"] = _name(item["fuelType"])
+    if _name(item.get("color")):
+        out["colour"] = _name(item["color"])
+    if item.get("vehicleIdentificationNumber"):
+        out["vin"] = str(item["vehicleIdentificationNumber"])
+    offers = item.get("offers")
+    offers = offers[0] if isinstance(offers, list) and offers else offers
+    if isinstance(offers, dict):
+        currency = (offers.get("priceCurrency") or "GBP").upper()
+        price = _num(offers.get("price") or offers.get("lowPrice"))
+        if price and currency == "GBP":
+            out["price_gbp"] = price
+        if _name(offers.get("seller")):
+            out["seller_name"] = _name(offers["seller"])
+    return out

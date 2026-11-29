@@ -134,6 +134,8 @@ Run every command from this folder.
 | `python -m tracker run --search aston-martin-db9 --show-browser` | One search, with the browser visible |
 | `python -m tracker watch add <advert URL> --target 30000` | Watch a car. It's checked on every run, even if no search shows it |
 | `python -m tracker watch list` / `watch remove <URL>` | Show or remove watched cars |
+| `python -m tracker capture` | Records cars from the pages you open in Chrome, via the browser extension (see below) |
+| `python -m tracker import <file>` | Imports captures exported from the extension |
 | `python -m tracker status` | What's tracked and how the last runs went |
 | `python -m tracker probe pistonheads-db9` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
 | `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history, to try the dashboard |
@@ -218,3 +220,57 @@ Every page the tracker loads is checked against that site's robots.txt first, no
 ### Adding another site
 
 Most sites are a list of cards that each link to one car. For those, subclass `CardSite` in `tracker/sites/generic.py`: set the listing-URL pattern, the search path and the page parameter, and override `refine` for anything site-specific. `pistonheads.py` is a short example. Register it in `tracker/sites/__init__.py` and add a `[sites.<name>]` section with `terms = "unchecked"` until you've checked that site's terms. Then run `python -m tracker probe <search>` to see what it reads from the live site. Everything else (storage, matching, alerts, dashboard) works unchanged.
+
+## Capture cars while you browse (Chrome extension)
+
+Autotrader's robots.txt blocks automated access to its search and listing pages, so the scheduled `run` can't be used there. The extension in `browser-extension/` covers it instead: as you browse Autotrader (or PistonHeads) yourself, it reads the results pages you scroll and the adverts you open, and sends them to the tracker on your computer. Those cars get the same price history, alerts and dashboard as any other.
+
+It never opens, reloads, scrolls, paginates or fetches an Autotrader page. It only reads pages you've loaded, and it only sends data to `127.0.0.1`. A test (`tests/test_capture.py`) checks the extension's code for this.
+
+### Install (once)
+
+1. In Chrome, go to `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick the `browser-extension` folder in this repository (for example `~/autotrader-scrapper/browser-extension`).
+4. Optional: click the puzzle-piece icon in the toolbar and pin **Car Price Tracker capture**.
+
+After a `git pull` that changes the extension, press the reload arrow on its card in `chrome://extensions`.
+
+### Use it
+
+```bash
+cd ~/autotrader-scrapper
+source venv/bin/activate            # if you use one
+python -m tracker capture           # leave this running while you browse
+```
+
+Then browse Autotrader as usual. On a results page, cars are recorded as they appear while you scroll. On an advert, its price, mileage, year, service history, write-off category, owners and seller are recorded. The extension's badge shows how many cars the last page gave. Click the icon to see whether it's connected and what it's captured, or to pause it.
+
+What's stored:
+
+- Each car is a listing like any other (`source = 'browser'` on its observations). An observation is only added when the price or mileage changes, so revisiting a page doesn't add noise.
+- If you open an advert that says it's no longer available, the car is marked **probably sold**.
+- Browser captures never mark a car as missing, because you won't have looked at every page.
+- They're grouped on the dashboard's Runs page as one `(browser)` run per capture session.
+- Alerts (price drops on watched cars, target prices) go out as they happen, using `[alerts]` in `tracker.toml`.
+- The `terms` flag in `tracker.toml` only gates automated runs, so it doesn't block capture.
+
+### If the tracker isn't running
+
+Pages you open are kept in a queue in the extension and sent automatically, within a minute of `python -m tracker capture` starting. To move them by file instead, click **Export file** in the extension's popup, then run:
+
+```bash
+python -m tracker import ~/Downloads/car-captures-2026-11-29.json
+```
+
+Imports keep each page's original time, and an older capture never overwrites a newer price.
+
+### When a page isn't read
+
+If the capture server prints a warning such as "changed its page layout", it saves the page into `debug/`. Run `python -m tracker capture --save-html captures/` to keep a copy of every page, which is useful for fixing selectors or making test fixtures. Autotrader results are parsed by `auto_trader.py` and adverts by `tracker/sites/autotrader.py`, the same code the scheduled tracker uses.
+
+### Adding another site to the extension
+
+1. The tracker needs an adapter for the site in `tracker/sites/` (see "Adding another site" above). Capture finds it by the page's host name, from the adapter's `hosts` or else its `default_base_url`. Add a `page_kind(url)` method if the default (a URL with a listing ID is an advert, everything else may be a results page) is too loose.
+2. In `browser-extension/sites.js`, add an entry with the site's hosts, `pageKind` and the selector for links to single adverts.
+3. In `browser-extension/manifest.json`, add the site to `content_scripts` > `matches`, then reload the extension.
