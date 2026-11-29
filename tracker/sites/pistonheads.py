@@ -6,9 +6,13 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
 - Listing links look like https://www.pistonheads.com/buy/listing/18930262.
 - Search results: /buy/search?make-id=14 is Aston Martin. Each card's text runs: price, title, year, body,
   mileage, gearbox, fuel, "Trade seller" or "Private", town.
-- The DB9 model filter's URL parameter couldn't be seen. Tick DB9 Coupe and DB9 Volante on the site, copy the
-  address bar into the search's `url`. Without it the tracker reads the Aston Martin results and keeps the DB9s.
-- Results show 16 cars then "View more". Whether ?page=2 works is unverified; run `python -m tracker probe pistonheads`.
+- Model filters are model-id=: DB9 Coupe is 218 ("27 Aston Martin DB9 Coupe cars found") and DB9 Volante is
+  1162 (from "Search 12 cars" on /buy/aston-martin/db9-volante). Set `model_id` on a search, or use a model
+  name from MODEL_IDS. Without one the tracker reads every Aston Martin page and keeps the DB9s.
+- Results show 16 cars then "View more". Fin's live probe on 2026-11-29 read page 1 fine (19 cars, 46 pages
+  for all Aston Martins); robots.txt allows ?page=2.
+- Sponsored cards can be any model, so they're left out of model-filtered searches. The same car also
+  appears as a normal card in its own model's search.
 """
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ from .base import CarRecord
 from .generic import CardSite
 
 MAKE_IDS = {"aston martin": 14}  # from the site's own make filter; add others as you find them
+# PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
+MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162}
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)
 PHONE_RE = re.compile(r"^\+?[\d\s]{9,}$")
@@ -44,10 +50,21 @@ class PistonHeads(CardSite):
             raise ValueError(
                 f"pistonheads: no make-id known for '{search['make']}'. Search on the site and paste the URL as `url`."
             )
-        if search.get("model_id"):
-            query.append(("model-id", str(search["model_id"])))
+        model_id = search.get("model_id")
+        if isinstance(model_id, str) and not model_id.isdigit():
+            try:
+                model_id = MODEL_IDS[model_id.lower()]
+            except KeyError:
+                raise ValueError(f"pistonheads: unknown model_id '{model_id}'. Known: {', '.join(MODEL_IDS)}") from None
+        if model_id:
+            query.append(("model-id", str(model_id)))
         query += [(k, str(v)) for k, v in (search.get("extra_params") or {}).items()]
         return self.search_path, query
+
+    def keep(self, rec: CarRecord, search: dict) -> bool:
+        if rec.raw.get("sponsored") and (search.get("model_id") or search.get("url")):
+            return False
+        return super().keep(rec, search)
 
     def refine(self, rec: CarRecord, card: Tag, text: str) -> None:
         chunks = [c.strip() for c in text.split("|") if c.strip()]
