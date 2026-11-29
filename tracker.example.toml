@@ -11,6 +11,15 @@ jitter = 4                 # plus a random 0..jitter seconds
 max_page_loads = 150       # per run, across all searches and watchlist checks
 allow_details = true       # let searches with details = true open listing pages
 
+# PistonHeads. Fin checked its terms on 2026-11-29. robots.txt is still checked for every page the
+# tracker loads, and a disallowed page is never opened.
+[sites.pistonheads]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 60
+allow_details = true
+
 [browser]
 name = "firefox"           # or "chrome"
 headless = true
@@ -43,6 +52,18 @@ postcode = "W9 1HP"
 max_pages = 5              # DB9s are rare; 5 pages is plenty and keeps each run short
 details = false            # true: open each new car's page for service history, owners, write-off (1 extra load per car)
 alert_new = true           # send an alert when a new car appears in this search
+
+[[searches]]
+name = "pistonheads-db9"
+site = "pistonheads"
+make = "Aston Martin"      # becomes make-id=14; other makes need a pasted `url`
+model = "DB9"              # cards whose title doesn't mention DB9 are left out
+# Best: tick DB9 Coupe and DB9 Volante on pistonheads.com/buy and paste the address bar here, so the site
+# does the filtering and the tracker reads 2-3 pages instead of the whole Aston Martin list.
+# url = "https://www.pistonheads.com/buy/search?make-id=14&..."
+max_pages = 5
+details = false
+alert_new = true
 
 # Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
 # [[watchlist]]

@@ -1,4 +1,6 @@
-"""Polite page fetching, shared by every site. Reuses the pacing, robots.txt and block checks in auto_trader.py."""
+"""Polite page fetching, shared by every site. Every URL is checked against robots.txt before it's loaded.
+
+Pacing and block detection come from auto_trader.py; robots.txt rules are read by tracker/robots.py."""
 from __future__ import annotations
 
 import logging
@@ -6,24 +8,23 @@ from types import SimpleNamespace
 
 import auto_trader as at
 
+from .robots import RobotsGate, RobotsRefused, RobotsTxt
 from .sites import SiteRules
 
 log = logging.getLogger("tracker")
 
-
-class RobotsRefused(RuntimeError):
-    """robots.txt disallows the pages we need, or couldn't be checked."""
+__all__ = ["BrowserFetcher", "FakeFetcher", "RobotsRefused"]
 
 
 class BrowserFetcher:
     """Loads pages in a real browser with Selenium. One instance per site per run, so the page-load cap covers the run."""
 
-    def __init__(self, rules: SiteRules, browser: dict):
+    def __init__(self, rules: SiteRules, browser: dict, robots: RobotsGate | None = None):
         self.rules = rules
         self.browser = browser
         self.pacer = at.Pacer(rules.delay, rules.jitter, rules.max_page_loads)
+        self.robots = robots or RobotsGate()
         self._driver = None
-        self._robots_checked = False
 
     @property
     def loads(self) -> int:
@@ -33,16 +34,15 @@ class BrowserFetcher:
     def current_url(self) -> str:
         return self._driver.current_url if self._driver else ""
 
-    def check_robots(self, sample_url: str) -> None:
-        if self._robots_checked:
-            return
-        try:
-            crawl_delay = at.check_robots(self.rules.base_url, sample_url)
-        except SystemExit as e:  # check_robots exits when the site is off-limits
-            raise RobotsRefused(str(e)) from None
-        if crawl_delay and crawl_delay > self.pacer.delay:
-            self.pacer.delay = crawl_delay
-        self._robots_checked = True
+    def allowed(self, url: str) -> bool:
+        """Whether robots.txt lets us load this URL (fetches robots.txt the first time a host is seen)."""
+        return self.robots.allowed(url)
+
+    def check_robots(self, url: str) -> None:
+        robots = self.robots.check(url)  # raises RobotsRefused
+        if robots.crawl_delay and robots.crawl_delay > self.pacer.delay:
+            log.info("Using robots.txt crawl-delay of %gs.", robots.crawl_delay)
+            self.pacer.delay = robots.crawl_delay
 
     def get(self, url: str) -> str:
         self.check_robots(url)
@@ -62,9 +62,12 @@ class BrowserFetcher:
 class FakeFetcher:
     """Serves saved HTML instead of the live site. Used by the tests and for trying the tracker offline."""
 
-    def __init__(self, pages: dict[str, str], max_page_loads: int = 1000, redirects: dict[str, str] | None = None):
+    def __init__(self, pages: dict[str, str], max_page_loads: int = 1000, redirects: dict[str, str] | None = None,
+                 robots_txt: dict[str, str] | None = None):
+        """robots_txt maps an origin like 'https://www.example.com' to that site's robots.txt text."""
         self.pages = pages
         self.redirects = redirects or {}
+        self.robots = RobotsGate(fetch=lambda origin: RobotsTxt.parse((robots_txt or {}).get(origin, "")))
         self.pacer = SimpleNamespace(loads=0, max_loads=max_page_loads)
         self.current_url = ""
         self.requested: list[str] = []
@@ -73,7 +76,11 @@ class FakeFetcher:
     def loads(self) -> int:
         return self.pacer.loads
 
+    def allowed(self, url: str) -> bool:
+        return self.robots.allowed(url)
+
     def get(self, url: str) -> str:
+        self.robots.check(url)
         if self.pacer.loads >= self.pacer.max_loads:
             raise at.LoadLimitReached(f"Reached the page-load cap ({self.pacer.max_loads}).")
         self.pacer.loads += 1
