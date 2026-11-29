@@ -90,14 +90,23 @@ max_pages = 5              # DB9s are rare; 5 pages is plenty and keeps each run
 details = false            # true: open each new car's page for service history, owners, write-off (1 extra load per car)
 alert_new = true           # send an alert when a new car appears in this search
 
+# PistonHeads files the DB9 as two models, so there's one search for each. About 2 pages each.
 [[searches]]
-name = "pistonheads-db9"
+name = "pistonheads-db9-coupe"
 site = "pistonheads"
-make = "Aston Martin"      # becomes make-id=14; other makes need a pasted `url`
+make = "Aston Martin"      # make-id=14
 model = "DB9"              # cards whose title doesn't mention DB9 are left out
-# Best: tick DB9 Coupe and DB9 Volante on pistonheads.com/buy and paste the address bar here, so the site
-# does the filtering and the tracker reads 2-3 pages instead of the whole Aston Martin list.
-# url = "https://www.pistonheads.com/buy/search?make-id=14&..."
+model_id = "DB9 Coupe"     # model-id=218
+max_pages = 5
+details = false
+alert_new = true
+
+[[searches]]
+name = "pistonheads-db9-volante"
+site = "pistonheads"
+make = "Aston Martin"
+model = "DB9"
+model_id = "DB9 Volante"   # model-id=1162
 max_pages = 5
 details = false
 alert_new = true

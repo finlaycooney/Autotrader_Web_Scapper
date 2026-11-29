@@ -354,3 +354,33 @@ def test_dealer_run_end_to_end_with_robots(tmp_path):
     assert result.exit_code == 0 and result.seen == 2 and fetcher.loads == 1
     events = [r["kind"] for r in conn.execute("SELECT kind FROM events").fetchall()]
     assert events == ["new_listing", "new_listing"]
+
+
+def test_pistonheads_db9_model_ids_and_robots():
+    ph = get_adapter("pistonheads")
+    coupe = {**PH_SEARCH, "model_id": "DB9 Coupe"}
+    volante = {**PH_SEARCH, "model_id": "db9 volante"}
+    assert ph.search_url(coupe, 1, PH) == f"{PH}/buy/search?make-id=14&model-id=218"
+    assert ph.search_url(volante, 2, PH) == f"{PH}/buy/search?make-id=14&model-id=1162&page=2"
+    assert ph.search_url({**PH_SEARCH, "model_id": 218}, 1, PH).endswith("model-id=218")
+    with pytest.raises(ValueError):
+        ph.search_url({**PH_SEARCH, "model_id": "DB10"}, 1, PH)
+    robots = RobotsTxt.parse(PISTONHEADS_ROBOTS)
+    for s in (coupe, volante):
+        for page in (1, 2):
+            assert robots.allowed(ph.search_url(s, page, PH))
+    # sponsored cards are dropped once the site filters by model; they show up in their own model's search
+    records, _ = ph.parse_results(fixture("pistonheads_results.html"), ph.search_url(coupe, 1, PH), PH)
+    sponsored = records[0]
+    assert sponsored.raw.get("sponsored")
+    sponsored.title = "Aston Martin DB9 Volante"
+    assert not ph.keep(sponsored, coupe) and ph.keep(sponsored, PH_SEARCH)
+
+
+def test_example_config_loads():
+    import tomllib
+
+    with open(Path(__file__).resolve().parents[1] / "tracker.example.toml", "rb") as f:
+        cfg = config.from_dict(tomllib.load(f))
+    names = [s["name"] for s in cfg.searches]
+    assert "pistonheads-db9-coupe" in names and "pistonheads-db9-volante" in names

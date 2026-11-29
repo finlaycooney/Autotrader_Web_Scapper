@@ -137,7 +137,7 @@ Run every command from this folder.
 | `python -m tracker capture` | Records cars from the pages you open in Chrome, via the browser extension (see below) |
 | `python -m tracker import <file>` | Imports captures exported from the extension |
 | `python -m tracker status` | What's tracked and how the last runs went |
-| `python -m tracker probe pistonheads-db9` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
+| `python -m tracker probe pistonheads-db9-coupe` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
 | `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history, to try the dashboard |
 
 Exit codes match `auto_trader.py` (0 fine, 1 errors, 2 blocked, 3 layout changed), plus 4 when a site's terms aren't marked allowed.
