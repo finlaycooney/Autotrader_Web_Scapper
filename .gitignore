@@ -9,3 +9,5 @@ instructions.txt
 data/
 tracker.toml
 tracker.log
+credentials.json
+gmail-token.json

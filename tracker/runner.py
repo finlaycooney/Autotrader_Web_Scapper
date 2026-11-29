@@ -13,7 +13,7 @@ from . import db
 from .config import Config
 from .matching import find_or_create_vehicle
 from .robots import RobotsRefused
-from .sites import CarRecord, SiteAdapter, get_adapter
+from .sites import CarRecord, SiteAdapter, SiteRules, get_adapter
 
 log = logging.getLogger("tracker")
 
@@ -50,13 +50,14 @@ def label(row) -> str:
 
 
 class Tracker:
-    def __init__(self, conn: sqlite3.Connection, cfg: Config, site: str, fetcher):
+    def __init__(self, conn: sqlite3.Connection, cfg: Config, site: str, fetcher, check_terms: bool = True):
+        """check_terms=False is for sources that never load the site's pages, such as alert emails."""
         self.conn, self.cfg, self.site, self.fetcher = conn, cfg, site, fetcher
-        self.rules = cfg.sites[site]
         self.adapter: SiteAdapter = get_adapter(site)
+        self.rules = cfg.sites.get(site) or SiteRules(base_url=self.adapter.default_base_url)
         self.started_at = db.now()
         self._skipped: set[str] = set()
-        if not self.rules.terms_ok:
+        if check_terms and not self.rules.terms_ok:
             raise TermsNotAllowed(
                 f"Not running {site}: its terms status in tracker.toml is '{self.rules.terms}'. "
                 f"Read the site's terms of use, then set terms = \"allowed\" under [sites.{site}] if you're happy to proceed."
@@ -64,9 +65,10 @@ class Tracker:
 
     # ------------------------------------------------------------------ one record
 
-    def record(self, rec: CarRecord, run_id: int | None, search: dict | None, source: str = "search") -> tuple[int, bool]:
-        """Store one sighting. Returns (listing_id, is_new)."""
-        conn, stamp = self.conn, db.now()
+    def record(self, rec: CarRecord, run_id: int | None, search: dict | None, source: str = "search",
+               seen_at: str | None = None) -> tuple[int, bool]:
+        """Store one sighting. Returns (listing_id, is_new). seen_at defaults to now (an email passes its date)."""
+        conn, stamp = self.conn, seen_at or db.now()
         row = conn.execute(
             "SELECT * FROM listings WHERE site = ? AND site_listing_id = ?", (rec.site, rec.site_listing_id)
         ).fetchone()

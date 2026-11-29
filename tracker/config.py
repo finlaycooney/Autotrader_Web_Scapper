@@ -30,6 +30,7 @@ class Config:
     tracking: dict
     browser: dict
     path: Path | None = None
+    email: dict = field(default_factory=lambda: dict(EMAIL_DEFAULTS))
 
     def search(self, name: str) -> dict:
         for s in self.searches:
@@ -47,6 +48,24 @@ ALERT_DEFAULTS = {
     "ntfy_server": "https://ntfy.sh",
     "ntfy_topic": "",
     "email_to": "",
+}
+EMAIL_DEFAULTS = {
+    "enabled": False,               # true: `python -m tracker run` also reads alert emails
+    "backend": "imap",              # imap, gmail_api or files
+    "imap_host": "imap.gmail.com",
+    "imap_port": 993,
+    "imap_user": "",
+    "imap_password_env": "TRACKER_IMAP_PASSWORD",
+    "imap_folder": "[Gmail]/All Mail",
+    "gmail_credentials": "credentials.json",
+    "gmail_token": "",              # default: gmail-token.json next to the database
+    "files": [],
+    "senders": ["autotrader.co.uk"],
+    "exclude_senders": ["comms@info.autotrader.co.uk"],  # marketing newsletters
+    "query": "",                    # extra Gmail search terms, e.g. 'subject:DB9'
+    "lookback_days": 30,
+    "search_name": "autotrader-alerts",
+    "alert_new": True,
 }
 BROWSER_DEFAULTS = {"name": "firefox", "headless": True, "binary": ""}
 
@@ -97,6 +116,15 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
             raise ConfigError("Each [[watchlist]] entry needs a url.")
         watchlist.append(dict(w))
 
+    email = {**EMAIL_DEFAULTS, **(data.get("email") or {})}
+    for key in ("senders", "exclude_senders", "files"):
+        if isinstance(email[key], str):
+            email[key] = [email[key]]
+    if email["backend"] not in ("imap", "gmail_api", "files"):
+        raise ConfigError(f"[email] backend must be imap, gmail_api or files, not '{email['backend']}'.")
+    if email["search_name"] in names:
+        raise ConfigError(f"[email] search_name '{email['search_name']}' is also a [[searches]] name. Pick another.")
+
     db = Path(data.get("database", "data/cars.db"))
     return Config(
         database=db if db.is_absolute() else base / db,
@@ -107,4 +135,5 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         tracking={**TRACKING_DEFAULTS, **(data.get("tracking") or {})},
         browser={**BROWSER_DEFAULTS, **(data.get("browser") or {})},
         path=path,
+        email=email,
     )
