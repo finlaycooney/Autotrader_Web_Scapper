@@ -17,7 +17,7 @@ def demo_db(tmp_path_factory):
     return build(tmp_path_factory.mktemp("demo") / "demo.db")
 
 
-@pytest.mark.parametrize("page", ["Watchlist", "Car detail", "Market", "Changes", "Runs"])
+@pytest.mark.parametrize("page", ["Watchlist", "Car detail", "Market", "Charts", "Changes", "Runs"])
 def test_page_renders(page, demo_db, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["dashboard.py", "--db", str(demo_db)])
     app = AppTest.from_file(str(ROOT / "dashboard.py"), default_timeout=60)
