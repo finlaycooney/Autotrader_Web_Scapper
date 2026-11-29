@@ -22,6 +22,18 @@ const SITES = [
     // Links to single adverts, used to notice when more cars have loaded on a results page.
     listingLink: 'a[href*="/car-details/"]',
   },
+  {
+    id: "pistonheads",
+    name: "PistonHeads",
+    hosts: ["pistonheads.com"],
+    pageKind(url) {
+      const path = new URL(url).pathname;
+      if (/^\/buy\/listing\/\d+/.test(path)) return "listing";
+      if (path.startsWith("/buy/search")) return "search";
+      return null;
+    },
+    listingLink: 'a[href*="/buy/listing/"]',
+  },
 ];
 
 function siteForUrl(url) {

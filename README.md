@@ -199,7 +199,7 @@ Most sites are a list of cards that each link to one car. For those, subclass `C
 
 ## Capture cars while you browse (Chrome extension)
 
-Autotrader's robots.txt blocks automated access to its search and listing pages, so the scheduled `run` can't be used there. The extension in `browser-extension/` covers it instead: as you browse Autotrader yourself, it reads the results pages you scroll and the adverts you open, and sends them to the tracker on your computer. Those cars get the same price history, alerts and dashboard as any other.
+Autotrader's robots.txt blocks automated access to its search and listing pages, so the scheduled `run` can't be used there. The extension in `browser-extension/` covers it instead: as you browse Autotrader (or PistonHeads) yourself, it reads the results pages you scroll and the adverts you open, and sends them to the tracker on your computer. Those cars get the same price history, alerts and dashboard as any other.
 
 It never opens, reloads, scrolls, paginates or fetches an Autotrader page. It only reads pages you've loaded, and it only sends data to `127.0.0.1`. A test (`tests/test_capture.py`) checks the extension's code for this.
 

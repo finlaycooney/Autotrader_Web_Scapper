@@ -52,6 +52,7 @@ def test_url_routing():
     assert page_kind(adapter, "https://www.autotrader.co.uk/car-details/202611010000001") == "listing"
     assert page_kind(adapter, SEARCH_URL) == "search"
     assert page_kind(adapter, "https://www.autotrader.co.uk/sell-my-car") is None
+    assert adapter_for_url("https://www.pistonheads.com/buy/listing/12345678")[0] == "pistonheads"
     assert adapter_for_url("https://www.example.com/car-details/1") is None
     assert adapter_for_url("https://notautotrader.co.uk/") is None
 
@@ -249,3 +250,21 @@ def test_extension_only_talks_to_this_computer():
     bg = (EXT / "background.js").read_text()
     assert re.findall(r"fetch\(`([^`]*)`", bg) == ["${endpoint}/capture", "${endpoint}/status"]
     assert "chrome.tabs" not in bg and "XMLHttpRequest" not in bg
+
+
+def test_pistonheads_pages_need_no_capture_code(ing):
+    """Any registered adapter works for capture: PistonHeads came from another branch with no capture changes."""
+    fx = Path(__file__).parent / "fixtures" / "sites"
+    out = ing.ingest(cap("https://www.pistonheads.com/buy/search?make=aston-martin", (fx / "pistonheads_results.html").read_text()))
+    assert out.ok and out.kind == "search" and out.cars == 3
+    out = ing.ingest(cap("https://www.pistonheads.com/buy/listing/12345678", (fx / "pistonheads_listing.html").read_text()))
+    assert out.ok and out.kind == "listing"
+
+
+def test_extension_sites_match_the_manifest():
+    manifest = json.loads((EXT / "manifest.json").read_text())
+    matches = " ".join(manifest["content_scripts"][0]["matches"])
+    hosts = re.findall(r'hosts: \[([^\]]*)\]', (EXT / "sites.js").read_text())
+    for group in hosts:
+        for host in re.findall(r'"([^"]+)"', group):
+            assert host in matches, host
