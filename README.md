@@ -10,7 +10,7 @@ Check Autotrader's current terms of use before running it.
 - **Save bug fixed.** The original's error handler overwrote the output filename, so every save after the first error failed.
 - **Sturdier parsing.** Listings, titles, prices, year, mileage and fuel are found with layered selectors and text patterns instead of one generated CSS class. Ads are skipped, and finance figures like "£199 p/m" are not mistaken for prices.
 - **Fails loudly.** If listings are found but no price, title or link can be read from any of them, or the page reports results but no cards are found, the run stops with exit code 3 and saves the page HTML to `debug/`. The original silently wrote an empty file.
-- **More data.** Saves the listing URL and ID, the subtitle, the search it came from, the page number and a timestamp. Price, year and mileage are numbers.
+- **More data.** Saves the listing URL and ID, the subtitle, the search it came from, the page number and a timestamp. Price, year and mileage are numbers. It also saves full service history (Y/N), write-off category, previous owners, seller type, and seller location and distance (see [Fields](#fields)).
 - **Polite by default.**
   - It checks `robots.txt` first and refuses to run if the search path is disallowed.
   - It honours `Crawl-delay` when one is set.
@@ -60,13 +60,40 @@ Searches come from `autotrader_config.csv` (`PostalCode,PageNumber,year-from,yea
 | `--xlsx` | off | Also write an Excel copy |
 | `--browser` | `firefox` | Or `chrome` |
 | `--headless` | off | No browser window |
+| `--details` | off | Visit listing pages to fill service history, write-off, owners and seller type |
 | `--save-empty` | off | Save the HTML of searches that return nothing, for debugging |
 
 Exit codes: 0 means it finished or hit the page-load cap, 1 means repeated load errors, 2 means it was blocked, 3 means the page layout changed, and 130 means you interrupted it.
 
+## Fields
+
+| Column | Values | Notes |
+| --- | --- | --- |
+| `listing_id`, `url` | e.g. `202611010000001` | Link to the listing page |
+| `title`, `subtitle` | text | |
+| `price_gbp`, `year`, `mileage` | numbers | Finance figures such as "£199 p/m" are ignored |
+| `fuel_type` | e.g. `Petrol Hybrid` | |
+| `full_service_history` | `Y`, `N` or blank | `Y` when the listing says "full service history" or FSH. `N` when it says part or no history, or when `--details` checked the page and found no mention |
+| `write_off_category` | `Cat A/B/C/D/N/S`, `None declared` or blank | `None declared` means the listing page was checked and showed no category. It is not a history check |
+| `previous_owners` | number or blank | |
+| `seller_type` | `Dealer`, `Private` or blank | |
+| `seller_location`, `distance_miles` | e.g. `Watford`, `12` | Distance from the search postcode |
+| `details_checked` | `Y` / `N` | Whether the listing page was visited |
+
+Blank means "not shown on the search card". Search cards often leave out service history, owners and write-off status. Add `--details` to visit each new listing's page and fill in the gaps.
+
+### Cost of `--details`
+
+Each listing page counts as one page load and uses the same delay and cap as results pages, so a results page costs 1 load plus 1 per listing that is missing something.
+
+- **Without `--details`:** the default 300-load run covers about 300 results pages.
+- **With `--details`:** it covers about 300 listings in total.
+
+Either way, a 300-load run takes about 40 to 50 minutes at the default 6 to 10 second delay. Use `--max-page-loads` to choose the budget, and narrow the search (one make, a postcode, year range) when using `--details`.
+
 ## When the layout changes
 
-If it stops with "Autotrader has probably changed its page layout", open the HTML file it saved in `debug/` in a browser, or inspect a live listing. Then update the selector lists near the top of `auto_trader.py`: `CARD_SELECTORS`, `TITLE_SELECTORS`, `PRICE_SELECTORS` and `SPECS_SELECTORS`.
+If it stops with "Autotrader has probably changed its page layout", open the HTML file it saved in `debug/` in a browser, or inspect a live listing. Then update the selector lists near the top of `auto_trader.py`: `CARD_SELECTORS`, `TITLE_SELECTORS`, `PRICE_SELECTORS` and `SPECS_SELECTORS`. For the extra fields, update the text patterns (`FSH_RE`, `WRITE_OFF_RE`, `OWNERS_RE` and the others below them). The `--details` mode stops with exit code 3 if 10 listing pages in a row show none of these fields.
 
 ## Tests
 
@@ -75,4 +102,4 @@ pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
-The tests cover parsing on sample pages, fail-loudly behaviour, block detection, URL building, de-duplication and the page-load cap. They don't contact Autotrader.
+The tests cover parsing on sample search and listing pages, the extra fields, fail-loudly behaviour, block detection, URL building, de-duplication and the page-load cap. They don't contact Autotrader.
