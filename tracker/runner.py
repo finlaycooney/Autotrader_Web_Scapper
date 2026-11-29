@@ -1,0 +1,396 @@
+"""Runs saved searches and watchlist checks, and records what changed."""
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+import auto_trader as at
+
+from . import db
+from .config import Config
+from .matching import find_or_create_vehicle
+from .sites import CarRecord, SiteAdapter, get_adapter
+
+log = logging.getLogger("tracker")
+
+# Exit codes, matching auto_trader.py
+OK, ERRORS, BLOCKED, LAYOUT_CHANGED, TERMS = 0, 1, 2, 3, 4
+
+LISTING_FIELDS = (
+    "url", "title", "subtitle", "make", "model", "year", "fuel", "full_service_history", "write_off_category",
+    "previous_owners", "seller_type", "seller_name", "seller_location", "distance_miles",
+)
+
+
+class TermsNotAllowed(RuntimeError):
+    pass
+
+
+@dataclass
+class RunResult:
+    site: str
+    exit_code: int = OK
+    page_loads: int = 0
+    seen: int = 0
+    new: int = 0
+    messages: list[str] = field(default_factory=list)
+
+
+def fmt_price(p: int | None) -> str:
+    return f"£{p:,}" if p is not None else "no price"
+
+
+def label(row) -> str:
+    bits = [str(row["year"]) if row["year"] else None, row["title"]]
+    return " ".join(b for b in bits if b) or row["url"] or f"listing {row['id']}"
+
+
+class Tracker:
+    def __init__(self, conn: sqlite3.Connection, cfg: Config, site: str, fetcher):
+        self.conn, self.cfg, self.site, self.fetcher = conn, cfg, site, fetcher
+        self.rules = cfg.sites[site]
+        self.adapter: SiteAdapter = get_adapter(site)
+        self.started_at = db.now()
+        if not self.rules.terms_ok:
+            raise TermsNotAllowed(
+                f"Not running {site}: its terms status in tracker.toml is '{self.rules.terms}'. "
+                f"Read the site's terms of use, then set terms = \"allowed\" under [sites.{site}] if you're happy to proceed."
+            )
+
+    # ------------------------------------------------------------------ one record
+
+    def record(self, rec: CarRecord, run_id: int | None, search: dict | None, source: str = "search") -> tuple[int, bool]:
+        """Store one sighting. Returns (listing_id, is_new)."""
+        conn, stamp = self.conn, db.now()
+        row = conn.execute(
+            "SELECT * FROM listings WHERE site = ? AND site_listing_id = ?", (rec.site, rec.site_listing_id)
+        ).fetchone()
+        search_name = search["name"] if search else None
+
+        if row is None or row["status"] == "pending":
+            if row is None:
+                vehicle_id, kind = find_or_create_vehicle(conn, rec)
+                cur = conn.execute(
+                    "INSERT INTO listings (site, site_listing_id, vehicle_id, match_kind, first_seen, status) "
+                    "VALUES (?, ?, ?, ?, ?, 'active')",
+                    (rec.site, rec.site_listing_id, vehicle_id, kind, stamp),
+                )
+                listing_id = cur.lastrowid
+            else:
+                listing_id, vehicle_id, kind = row["id"], row["vehicle_id"], row["match_kind"] or "new"
+            conn.execute(
+                "UPDATE listings SET first_seen = ?, last_seen = ?, first_price = ?, last_price = ?, last_mileage = ?, "
+                "status = 'active', status_changed_at = ?, missed_runs = 0 WHERE id = ?",
+                (stamp, stamp, rec.price_gbp, rec.price_gbp, rec.mileage, stamp, listing_id),
+            )
+            self._update_fields(listing_id, rec)
+            self._fill_vehicle(vehicle_id, rec)
+            self._observe(listing_id, run_id, rec, source, stamp)
+            fresh = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
+            if kind != "new":
+                self._relisted(fresh, kind, search_name)
+            elif search and search.get("alert_new"):
+                db.add_event(conn, "new_listing", f"New: {label(fresh)} at {fmt_price(rec.price_gbp)} ({search_name})",
+                             listing_id, vehicle_id, search_name, None, rec.price_gbp)
+            self._check_target(fresh, None, rec.price_gbp)
+            return listing_id, True
+
+        listing_id, vehicle_id = row["id"], row["vehicle_id"]
+        if row["status"] == "delisted":
+            db.add_event(conn, "back", f"Back on sale: {label(row)} at {fmt_price(rec.price_gbp)}",
+                         listing_id, vehicle_id, search_name, row["last_price"], rec.price_gbp)
+        old, new = row["last_price"], rec.price_gbp
+        price_changed = new is not None and old != new
+        mileage_changed = rec.mileage is not None and rec.mileage != row["last_mileage"]
+        conn.execute(
+            "UPDATE listings SET last_seen = ?, missed_runs = 0, "
+            "status_changed_at = CASE WHEN status != 'active' THEN ? ELSE status_changed_at END, status = 'active', "
+            "last_price = COALESCE(?, last_price), last_mileage = COALESCE(?, last_mileage) WHERE id = ?",
+            (stamp, stamp, new, rec.mileage, listing_id),
+        )
+        self._update_fields(listing_id, rec)
+        if price_changed or mileage_changed:
+            self._observe(listing_id, run_id, rec, source, stamp)
+        if price_changed and old is not None:
+            kind = "price_drop" if new < old else "price_rise"
+            word = "dropped" if new < old else "went up"
+            db.add_event(conn, kind, f"{label(row)} {word} {fmt_price(old)} → {fmt_price(new)} ({fmt_price(abs(new - old))})",
+                         listing_id, vehicle_id, search_name, old, new)
+            self._check_target(row, old, new)
+        return listing_id, False
+
+    def _update_fields(self, listing_id: int, rec: CarRecord) -> None:
+        values = {k: getattr(rec, k) for k in LISTING_FIELDS if getattr(rec, k) is not None}
+        if values:
+            cols = ", ".join(f"{k} = ?" for k in values)
+            self.conn.execute(f"UPDATE listings SET {cols} WHERE id = ?", (*values.values(), listing_id))
+
+    def _fill_vehicle(self, vehicle_id: int, rec: CarRecord) -> None:
+        """Fill in a vehicle's description from its first sighting (watched cars start blank)."""
+        self.conn.execute(
+            "UPDATE vehicles SET make = COALESCE(make, ?), model = COALESCE(model, ?), year = COALESCE(year, ?), "
+            "fuel = COALESCE(fuel, ?), colour = COALESCE(colour, ?) WHERE id = ?",
+            (rec.make, rec.model, rec.year, rec.fuel, rec.colour, vehicle_id),
+        )
+
+    def _observe(self, listing_id, run_id, rec: CarRecord, source: str, stamp: str) -> None:
+        raw = {k: v for k, v in rec.as_dict().items() if v not in (None, {}, "") and k not in ("site", "site_listing_id")}
+        self.conn.execute(
+            "INSERT INTO observations (listing_id, run_id, seen_at, price_gbp, mileage, source, raw) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (listing_id, run_id, stamp, rec.price_gbp, rec.mileage, source, json.dumps(raw, default=str)),
+        )
+
+    def _relisted(self, listing, kind: str, search_name: str | None) -> None:
+        prev = self.conn.execute(
+            "SELECT * FROM listings WHERE vehicle_id = ? AND id != ? ORDER BY last_seen DESC LIMIT 1",
+            (listing["vehicle_id"], listing["id"]),
+        ).fetchone()
+        if prev is None:
+            return
+        how = "same reg/VIN" if kind == "exact" else "likely the same car"
+        where = "on another site" if prev["site"] != listing["site"] else "as a new advert"
+        change = ""
+        if prev["last_price"] is not None and listing["last_price"] is not None:
+            diff = listing["last_price"] - prev["last_price"]
+            change = f", {fmt_price(prev['last_price'])} → {fmt_price(listing['last_price'])}" if diff else ", same price"
+        db.add_event(self.conn, "relisted", f"Relisted {where}: {label(listing)} ({how}{change})",
+                     listing["id"], listing["vehicle_id"], search_name, prev["last_price"], listing["last_price"])
+
+    def _check_target(self, listing, old: int | None, new: int | None) -> None:
+        if new is None:
+            return
+        w = self.conn.execute("SELECT target_price FROM watchlist WHERE vehicle_id = ?", (listing["vehicle_id"],)).fetchone()
+        if w and w["target_price"] and new <= w["target_price"] and (old is None or old > w["target_price"]):
+            db.add_event(self.conn, "target_hit",
+                         f"{label(listing)} is now {fmt_price(new)}, at or under your target of {fmt_price(w['target_price'])}",
+                         listing["id"], listing["vehicle_id"], None, old, new)
+
+    # ------------------------------------------------------------------ searches
+
+    def run_search(self, search: dict) -> tuple[int, int, bool]:
+        """Read every page of a saved search. Returns (seen, new, complete). Raises on block or layout change."""
+        conn = self.conn
+        search_id = db.sync_search(conn, search)
+        run_id = db.start_run(conn, self.site, search["name"])
+        loads_before, seen, new, complete, code, error = self.fetcher.loads, 0, 0, False, OK, None
+        try:
+            page, total = 1, None
+            while True:
+                url = self.adapter.search_url(search, page, self.rules.base_url)
+                html = self.fetcher.get(url)
+                records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
+                if total is None:
+                    total = min(found_total or 1, at.SITE_MAX_PAGES)
+                if not records:
+                    complete = True
+                    break
+                for rec in records:
+                    if search.get("details") and self.rules.allow_details and self._needs_details(rec):
+                        self._fill_details(rec)
+                    listing_id, is_new = self.record(rec, run_id, search)
+                    conn.execute(
+                        "INSERT INTO listing_searches (listing_id, search_id, first_run_id, last_run_id, missed_runs) "
+                        "VALUES (?, ?, ?, ?, 0) ON CONFLICT(listing_id, search_id) DO UPDATE SET "
+                        "last_run_id = excluded.last_run_id, missed_runs = 0",
+                        (listing_id, search_id, run_id, run_id),
+                    )
+                    seen += 1
+                    new += is_new
+                conn.commit()
+                log.info("%s page %s/%s: %s cars, %s new so far", search["name"], page, total, len(records), new)
+                if page >= total:
+                    complete = True
+                    break
+                if page >= search["max_pages"]:
+                    log.warning("%s: stopped at max_pages=%s of %s; cars on later pages won't be marked missing.",
+                                search["name"], search["max_pages"], total)
+                    break
+                page += 1
+            if complete:
+                self._mark_unseen(search, search_id, run_id)
+        except at.LoadLimitReached as e:
+            error = str(e)
+            raise
+        except at.BlockedError as e:
+            code, error = BLOCKED, str(e)
+            raise
+        except at.SelectorError as e:
+            code, error = LAYOUT_CHANGED, str(e)
+            raise
+        except Exception as e:
+            code, error = ERRORS, str(e)
+            raise
+        finally:
+            conn.commit()
+            db.finish_run(conn, run_id, page_loads=self.fetcher.loads - loads_before, listings_seen=seen,
+                          new_listings=new, complete=int(complete), exit_code=code, error=error)
+        return seen, new, complete
+
+    def _needs_details(self, rec: CarRecord) -> bool:
+        if not rec.url:
+            return False
+        known = self.conn.execute(
+            "SELECT 1 FROM listings WHERE site = ? AND site_listing_id = ? AND status != 'pending'",
+            (rec.site, rec.site_listing_id),
+        ).fetchone()
+        return known is None and any(
+            getattr(rec, f) is None for f in ("full_service_history", "write_off_category", "previous_owners", "seller_type")
+        )
+
+    def _fill_details(self, rec: CarRecord) -> None:
+        html = self.fetcher.get(rec.url)
+        page = self.adapter.parse_listing(html, self.fetcher.current_url)
+        for k, v in page.fields.items():
+            if getattr(rec, k, None) is None:
+                setattr(rec, k, v)
+
+    def _mark_unseen(self, search: dict, search_id: int, run_id: int) -> None:
+        """Cars this search used to show but didn't this time. After N complete runs in a row, they're 'missing'.
+
+        Only the run where the count reaches N changes the status, so a watched car that is still for sale
+        but now outside the search's filters isn't flagged again on every run.
+        """
+        conn, limit = self.conn, int(self.cfg.tracking["missing_after_runs"])
+        conn.execute(
+            "UPDATE listing_searches SET missed_runs = missed_runs + 1 WHERE search_id = ? AND last_run_id != ?",
+            (search_id, run_id),
+        )
+        run_start = conn.execute("SELECT started_at FROM runs WHERE id = ?", (run_id,)).fetchone()["started_at"]
+        rows = conn.execute(
+            "SELECT l.* FROM listings l JOIN listing_searches ls ON ls.listing_id = l.id "
+            "WHERE ls.search_id = ? AND ls.missed_runs = ? AND l.status = 'active' AND l.last_seen < ?",
+            (search_id, limit, run_start),
+        ).fetchall()
+        stamp = db.now()
+        for row in rows:
+            conn.execute("UPDATE listings SET status = 'missing', status_changed_at = ? WHERE id = ?", (stamp, row["id"]))
+            db.add_event(conn, "missing", f"No longer in '{search['name']}': {label(row)}, last {fmt_price(row['last_price'])}",
+                         row["id"], row["vehicle_id"], search["name"], row["last_price"], None)
+        conn.commit()
+
+    # ------------------------------------------------------------------ watchlist and ageing
+
+    def check_watched(self) -> int:
+        """Visit the listing page of each watched car on this site that this run's searches didn't show."""
+        rows = self.conn.execute(
+            "SELECT l.* FROM listings l JOIN watchlist w ON w.vehicle_id = l.vehicle_id "
+            "WHERE l.site = ? AND l.status IN ('active', 'missing', 'pending') AND l.url IS NOT NULL "
+            "AND (l.last_seen IS NULL OR l.last_seen < ?)",
+            (self.site, self.started_at),
+        ).fetchall()
+        if not rows:
+            return 0
+        run_id = db.start_run(self.conn, self.site, "(watchlist)")
+        loads_before, code, error = self.fetcher.loads, OK, None
+        try:
+            for row in rows:
+                html = self.fetcher.get(row["url"])
+                page = self.adapter.parse_listing(html, self.fetcher.current_url)
+                if page.gone:
+                    self.delist(row, "the advert says it's no longer available")
+                    continue
+                rec = CarRecord(site=row["site"], site_listing_id=row["site_listing_id"], url=row["url"],
+                                price_gbp=page.price_gbp, **{k: v for k, v in page.fields.items() if k in CarRecord.__dataclass_fields__})
+                self.record(rec, run_id, None, source="listing_page")
+                self.conn.commit()
+        except at.BlockedError as e:
+            code, error = BLOCKED, str(e)
+            raise
+        except Exception as e:
+            code, error = ERRORS, str(e)
+            raise
+        finally:
+            self.conn.commit()
+            db.finish_run(self.conn, run_id, page_loads=self.fetcher.loads - loads_before, listings_seen=len(rows),
+                          complete=int(error is None), exit_code=code, error=error)
+        return len(rows)
+
+    def delist(self, row, why: str) -> None:
+        stamp = db.now()
+        self.conn.execute("UPDATE listings SET status = 'delisted', status_changed_at = ? WHERE id = ?", (stamp, row["id"]))
+        days = _days_between(row["first_seen"], stamp)
+        db.add_event(self.conn, "delisted",
+                     f"Probably sold: {label(row)}, last {fmt_price(row['last_price'])} after {days} days listed ({why})",
+                     row["id"], row["vehicle_id"], None, row["last_price"], None)
+
+    def age_missing(self) -> int:
+        days = int(self.cfg.tracking["delisted_after_days"])
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="microseconds")
+        rows = self.conn.execute(
+            "SELECT * FROM listings WHERE site = ? AND status = 'missing' AND status_changed_at < ?", (self.site, cutoff)
+        ).fetchall()
+        for row in rows:
+            self.delist(row, f"not seen for {days} days")
+        self.conn.commit()
+        return len(rows)
+
+
+def _days_between(a: str | None, b: str | None) -> int:
+    if not a or not b:
+        return 0
+    return max(0, (datetime.fromisoformat(b) - datetime.fromisoformat(a)).days)
+
+
+def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:
+    """Run the given searches on one site, then the watchlist checks. Stops the site on a block or layout change."""
+    result = RunResult(site)
+    tracker = Tracker(conn, cfg, site, fetcher)
+    sync_watchlist(conn, cfg)
+    try:
+        for search in searches:
+            seen, new, complete = tracker.run_search(search)
+            result.seen += seen
+            result.new += new
+            result.messages.append(f"{search['name']}: {seen} cars, {new} new{'' if complete else ' (incomplete)'}")
+        if cfg.tracking.get("check_watched_missing", True):
+            checked = tracker.check_watched()
+            if checked:
+                result.messages.append(f"watchlist: checked {checked} listing page(s)")
+    except at.LoadLimitReached as e:
+        result.messages.append(f"Stopped: {e}")
+    except at.BlockedError as e:
+        result.exit_code = BLOCKED
+        result.messages.append(f"Stopped, looks blocked: {e}")
+    except at.SelectorError as e:
+        result.exit_code = LAYOUT_CHANGED
+        result.messages.append(f"Stopped, layout changed: {e}")
+    finally:
+        result.page_loads = fetcher.loads
+    tracker.age_missing()
+    return result
+
+
+def sync_watchlist(conn: sqlite3.Connection, cfg: Config) -> None:
+    """Make sure every car in tracker.toml's [[watchlist]] is in the database and watched."""
+    for w in cfg.watchlist:
+        add_watch_by_url(conn, w["url"], note=w.get("note"), target_price=w.get("target_price"), source="config")
+
+
+def add_watch_by_url(conn, url: str, note=None, target_price=None, source="cli") -> int:
+    """Watch a car by its advert URL. If it hasn't been seen yet, it's checked on the next run. Returns vehicle_id."""
+    from .sites import ADAPTERS
+
+    for name, adapter in ADAPTERS.items():
+        listing_id = adapter.listing_id_from_url(url)
+        if listing_id:
+            break
+    else:
+        raise ValueError(f"Couldn't tell which site {url} is from, or find its listing ID.")
+    row = conn.execute("SELECT * FROM listings WHERE site = ? AND site_listing_id = ?", (name, listing_id)).fetchone()
+    if row is None:
+        cur = conn.execute(
+            "INSERT INTO vehicles (created_at) VALUES (?)", (db.now(),)
+        )
+        vehicle_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO listings (site, site_listing_id, url, vehicle_id, match_kind, status, status_changed_at) "
+            "VALUES (?, ?, ?, ?, 'new', 'pending', ?)",
+            (name, listing_id, url.split("?")[0], vehicle_id, db.now()),
+        )
+    else:
+        vehicle_id = row["vehicle_id"]
+    db.watch(conn, vehicle_id, note=note, target_price=target_price, source=source)
+    return vehicle_id
