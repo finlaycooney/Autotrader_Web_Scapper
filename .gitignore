@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .vscode/
 instructions.txt
+data/
+tracker.toml
+tracker.log
