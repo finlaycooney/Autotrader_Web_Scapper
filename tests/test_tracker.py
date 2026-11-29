@@ -267,12 +267,14 @@ def test_browser_fetcher_wiring_with_a_stub_browser(setup, monkeypatch):
             self.quit_called = True
 
     driver = StubDriver()
-    monkeypatch.setattr(at, "check_robots", lambda base, sample: 9.0)
+    from tracker.robots import RobotsGate, RobotsTxt
+
+    robots = RobotsGate(fetch=lambda origin: RobotsTxt.parse("User-agent: *\nCrawl-delay: 9\nDisallow: /account\n"))
     monkeypatch.setattr(at, "make_driver", lambda *a: driver)
     monkeypatch.setattr(at, "load", lambda d, url: pages[url])
     monkeypatch.setattr(at.time, "sleep", lambda s: None)
     rules = cfg.sites["autotrader"]
-    fetcher = BrowserFetcher(rules, {"name": "chrome", "headless": True})
+    fetcher = BrowserFetcher(rules, {"name": "chrome", "headless": True}, robots=robots)
     result = run_site(conn, cfg, "autotrader", cfg.searches, fetcher)
     fetcher.close()
     assert result.exit_code == 0 and result.seen == 1
