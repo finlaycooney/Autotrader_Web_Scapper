@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; --muted: #6e7781; --ok: #1a7f37; --bad: #cf222e; --warn: #9a6700; }
+body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; width: 300px; margin: 12px; }
+h1 { font-size: 15px; margin: 0 0 6px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
+p { margin: 4px 0; }
+.muted { color: var(--muted); }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--bad); }
+.row { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+button { font: inherit; padding: 3px 8px; cursor: pointer; }
+button.quiet { margin-left: auto; }
+input#endpoint { width: 100%; box-sizing: border-box; margin: 4px 0; }
+code { font-size: 12px; }
