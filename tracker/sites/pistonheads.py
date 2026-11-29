@@ -83,13 +83,16 @@ class PistonHeads(CardSite):
 
     def total_pages(self, soup, text: str, page_url: str):
         """'You've viewed 16 of 732 results' -> 46 pages. Falls back to any ?page= links."""
+        page = int(dict(parse_qsl(urlparse(page_url).query)).get("page", "1") or 1)
         m = VIEWED_RE.search(text)
-        if m:
+        if m and page == 1:
+            # Only page 1's count is used: later pages repeat "viewed 16 of N", which would look like
+            # fewer cars a page and inflate the page count (a live run went to "page 5/100").
             shown, total = int(m.group(1).replace(",", "")), int(m.group(2).replace(",", ""))
             if shown:
-                page = int(dict(parse_qsl(urlparse(page_url).query)).get("page", "1") or 1)
-                per_page = max(1, shown // page) if page > 1 else shown
-                return max(1, -(-total // per_page))
+                return max(1, -(-total // shown))
+        if m:
+            return None  # keep the total worked out on page 1
         return super().total_pages(soup, text, page_url)
 
 

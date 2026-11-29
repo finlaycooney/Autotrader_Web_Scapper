@@ -384,3 +384,23 @@ def test_example_config_loads():
         cfg = config.from_dict(tomllib.load(f))
     names = [s["name"] for s in cfg.searches]
     assert "pistonheads-db9-coupe" in names and "pistonheads-db9-volante" in names
+
+
+def test_pistonheads_page_count_only_from_page_one():
+    ph = get_adapter("pistonheads")
+    html = fixture("pistonheads_results.html")
+    _, first = ph.parse_results(html, f"{PH}/buy/search?make-id=14", PH)
+    _, later = ph.parse_results(html, f"{PH}/buy/search?make-id=14&page=5", PH)
+    assert first == 45 and later is None  # page 5 still says "viewed 16 of 711"; it mustn't become 100 pages
+
+
+def test_email_not_set_up_reasons(tmp_path, monkeypatch):
+    from tracker.email_ingest.mailboxes import not_set_up
+
+    monkeypatch.delenv("TRACKER_IMAP_PASSWORD", raising=False)
+    base = {"backend": "imap", "imap_user": "you@example.com", "imap_password_env": "TRACKER_IMAP_PASSWORD"}
+    assert "imap_user" in not_set_up(base, tmp_path)
+    assert "TRACKER_IMAP_PASSWORD" in not_set_up({**base, "imap_user": "fin@example.org"}, tmp_path)
+    monkeypatch.setenv("TRACKER_IMAP_PASSWORD", "x")
+    assert not_set_up({**base, "imap_user": "fin@example.org"}, tmp_path) is None
+    assert "credentials" in not_set_up({"backend": "gmail_api", "gmail_credentials": str(tmp_path / "c.json")}, tmp_path)

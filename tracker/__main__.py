@@ -198,7 +198,14 @@ def cmd_run(conn, cfg, args) -> int:
         logging.info("%s: %s cars seen, %s new, %s page loads", site, result.seen, result.new, result.page_loads)
         worst = max(worst, result.exit_code)
     if cfg.email["enabled"] and not args.search and args.site in (None, "autotrader"):
-        worst = max(worst, cmd_email(conn, cfg, argparse.Namespace(days=None, file=None, dry_run=False)))
+        from .email_ingest.mailboxes import not_set_up
+
+        reason = not_set_up(cfg.email, cfg.database.parent)
+        if reason:
+            # A daily run shouldn't fail because email reading hasn't been set up yet.
+            logging.info("Email: skipped, %s. Set it up under [email] in tracker.toml, or set enabled = false.", reason)
+        else:
+            worst = max(worst, cmd_email(conn, cfg, argparse.Namespace(days=None, file=None, dry_run=False)))
     if not args.no_alerts:
         send_alerts(conn, cfg)
     return worst
