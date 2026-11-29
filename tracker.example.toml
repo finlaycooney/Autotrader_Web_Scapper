@@ -1,0 +1,51 @@
+# Car price tracker settings. Copy this file to tracker.toml and edit it.
+#   cp tracker.example.toml tracker.toml
+
+database = "data/cars.db"
+
+# One section per site. A site only runs once you've read its terms of use and set terms = "allowed".
+[sites.autotrader]
+terms = "unchecked"        # "allowed", "unchecked" or "not allowed"
+delay = 6                  # minimum seconds between page loads
+jitter = 4                 # plus a random 0..jitter seconds
+max_page_loads = 150       # per run, across all searches and watchlist checks
+allow_details = true       # let searches with details = true open listing pages
+
+[browser]
+name = "firefox"           # or "chrome"
+headless = true
+binary = ""                # path to the browser, if it isn't in the usual place
+
+[tracking]
+missing_after_runs = 2     # complete runs in a row without seeing a car before it's marked missing
+delisted_after_days = 7    # days missing before it's treated as probably sold
+check_watched_missing = true
+
+[alerts]
+channel = "console"        # console, ntfy, email or none
+events = ["price_drop", "target_hit", "delisted", "relisted", "new_listing"]
+price_drop_scope = "watchlist"   # "watchlist" or "all" (every car in your searches)
+min_drop_gbp = 100
+ntfy_topic = ""            # for channel = "ntfy": pick a long random name and subscribe to it in the ntfy app
+email_to = ""              # for channel = "email": also set TRACKER_SMTP_HOST/PORT/USER/PASSWORD
+
+# Saved searches. Either set filters, or paste a search URL copied from your browser as `url`
+# (the safest option, because it uses exactly the filters the site uses).
+[[searches]]
+name = "aston-martin-db9"
+site = "autotrader"
+make = "Aston Martin"
+model = "DB9"
+postcode = "W9 1HP"
+# year_from = 2008
+# price_to = 50000
+# max_mileage = 60000
+max_pages = 5              # DB9s are rare; 5 pages is plenty and keeps each run short
+details = false            # true: open each new car's page for service history, owners, write-off (1 extra load per car)
+alert_new = true           # send an alert when a new car appears in this search
+
+# Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
+# [[watchlist]]
+# url = "https://www.autotrader.co.uk/car-details/202611010000001"
+# target_price = 30000
+# note = "Silver, dealer in Reading"

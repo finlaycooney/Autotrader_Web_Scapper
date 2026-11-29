@@ -1,0 +1,166 @@
+"""Command line: python -m tracker <command>. Run `python -m tracker --help` for details."""
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from . import alerts, config as config_mod, db
+from .fetcher import BrowserFetcher, RobotsRefused
+from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, sync_watchlist
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="python -m tracker", description="Track car prices over time.")
+    p.add_argument("--config", default=str(config_mod.DEFAULT_PATH), help="Path to tracker.toml")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    r = sub.add_parser("run", help="Run saved searches and watchlist checks (what the daily schedule calls)")
+    r.add_argument("--search", action="append", help="Only this saved search (repeatable). Default: all of them")
+    r.add_argument("--site", help="Only searches on this site")
+    r.add_argument("--max-page-loads", type=int, help="Override the site's page-load cap for this run")
+    r.add_argument("--show-browser", action="store_true", help="Show the browser window instead of running headless")
+    r.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
+
+    w = sub.add_parser("watch", help="Manage the watchlist")
+    wsub = w.add_subparsers(dest="watch_command", required=True)
+    wa = wsub.add_parser("add", help="Watch a car by its advert URL")
+    wa.add_argument("url")
+    wa.add_argument("--target", type=int, help="Alert when the price is at or under this (GBP)")
+    wa.add_argument("--note")
+    wsub.add_parser("list", help="Show watched cars")
+    wr = wsub.add_parser("remove", help="Stop watching a car")
+    wr.add_argument("url")
+
+    sub.add_parser("status", help="Show what's tracked and the last runs")
+    d = sub.add_parser("demo", help="Build a demo database with made-up history, to try the dashboard")
+    d.add_argument("--path", default="data/demo.db")
+
+    args = p.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.StreamHandler(), logging.FileHandler("tracker.log", encoding="utf-8")],
+    )
+
+    if args.command == "demo":
+        from .demo import build
+
+        path = build(Path(args.path))
+        print(f"Demo database written to {path}. Open it with: streamlit run dashboard.py -- --db {path}")
+        return 0
+
+    try:
+        cfg = config_mod.load(args.config)
+    except config_mod.ConfigError as e:
+        sys.exit(str(e))
+    conn = db.connect(cfg.database)
+
+    if args.command == "run":
+        return cmd_run(conn, cfg, args)
+    if args.command == "watch":
+        return cmd_watch(conn, cfg, args)
+    if args.command == "status":
+        return cmd_status(conn)
+    return 1
+
+
+def cmd_run(conn, cfg, args) -> int:
+    searches = cfg.searches
+    if args.search:
+        searches = [cfg.search(n) for n in args.search]
+    if args.site:
+        searches = [s for s in searches if s["site"] == args.site]
+    sites = sorted({s["site"] for s in searches} | ({args.site} if args.site else set()))
+    if not sites and cfg.watchlist:
+        sites = sorted(cfg.sites)
+    if not sites:
+        print("Nothing to run: add a [[searches]] entry or a [[watchlist]] car to tracker.toml.")
+        return 0
+    worst = 0
+    for site in sites:
+        rules = cfg.sites[site]
+        if args.max_page_loads:
+            rules.max_page_loads = args.max_page_loads
+        browser = dict(cfg.browser)
+        if args.show_browser:
+            browser["headless"] = False
+        fetcher = BrowserFetcher(rules, browser)
+        try:
+            result = run_site(conn, cfg, site, [s for s in searches if s["site"] == site], fetcher)
+        except TermsNotAllowed as e:
+            logging.error("%s", e)
+            worst = max(worst, TERMS)
+            continue
+        except RobotsRefused as e:
+            logging.error("%s", e)
+            worst = max(worst, 1)
+            continue
+        except Exception as e:  # e.g. the browser or its driver wouldn't start
+            logging.exception("%s: stopping after an error: %s", site, e)
+            worst = max(worst, 1)
+            continue
+        finally:
+            fetcher.close()
+        for m in result.messages:
+            logging.info("%s: %s", site, m)
+        logging.info("%s: %s cars seen, %s new, %s page loads", site, result.seen, result.new, result.page_loads)
+        worst = max(worst, result.exit_code)
+    if not args.no_alerts:
+        try:
+            sent = alerts.send(conn, cfg.alerts)
+            logging.info("%s alert(s) sent via %s", sent, cfg.alerts["channel"])
+        except Exception as e:  # don't lose the run over a failed notification; events stay unsent for next time
+            logging.error("Couldn't send alerts: %s", e)
+    return worst
+
+
+def cmd_watch(conn, cfg, args) -> int:
+    sync_watchlist(conn, cfg)
+    if args.watch_command == "add":
+        vid = add_watch_by_url(conn, args.url, note=args.note, target_price=args.target, source="cli")
+        conn.commit()
+        print(f"Watching vehicle {vid}. It's checked on every run.")
+    elif args.watch_command == "remove":
+        from .sites import ADAPTERS
+
+        for name, adapter in ADAPTERS.items():
+            lid = adapter.listing_id_from_url(args.url)
+            if lid:
+                row = conn.execute("SELECT vehicle_id FROM listings WHERE site = ? AND site_listing_id = ?", (name, lid)).fetchone()
+                if row:
+                    db.unwatch(conn, row["vehicle_id"])
+                    print("Removed.")
+                    return 0
+        print("That car isn't on the watchlist.")
+        return 1
+    else:
+        rows = conn.execute(
+            "SELECT l.title, l.year, l.last_price, l.first_price, l.status, l.url, w.target_price, w.note "
+            "FROM watchlist w JOIN listings l ON l.vehicle_id = w.vehicle_id ORDER BY l.last_seen DESC"
+        ).fetchall()
+        if not rows:
+            print("The watchlist is empty.")
+        for r in rows:
+            price = f"£{r['last_price']:,}" if r["last_price"] else "not seen yet"
+            target = f", target £{r['target_price']:,}" if r["target_price"] else ""
+            print(f"{r['year'] or ''} {r['title'] or ''} | {price} | {r['status']}{target} | {r['url']}")
+    return 0
+
+
+def cmd_status(conn) -> int:
+    counts = conn.execute("SELECT status, COUNT(*) AS n FROM listings GROUP BY status").fetchall()
+    print("Listings: " + (", ".join(f"{r['n']} {r['status']}" for r in counts) or "none yet"))
+    print(f"Watched: {conn.execute('SELECT COUNT(*) FROM watchlist').fetchone()[0]}")
+    print("Last runs:")
+    for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 10"):
+        print(f"  {r['started_at']} {r['site']} {r['search_name']}: {r['listings_seen']} seen, {r['new_listings']} new, "
+              f"{r['page_loads']} loads, exit {r['exit_code']}{' (incomplete)' if not r['complete'] else ''}"
+              f"{' - ' + r['error'] if r['error'] else ''}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

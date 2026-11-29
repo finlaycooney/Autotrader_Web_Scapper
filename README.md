@@ -5,6 +5,8 @@ It drives Firefox (or Chrome) with Selenium through Autotrader UK search results
 
 Check Autotrader's current terms of use before running it.
 
+It also includes a **price tracker** that records saved searches and watched cars over time, with a dashboard. See [Price tracker and dashboard](#price-tracker-and-dashboard).
+
 ## What changed from the original
 
 - **Save bug fixed.** The original's error handler overwrote the output filename, so every save after the first error failed.
@@ -103,3 +105,76 @@ python -m pytest tests
 ```
 
 The tests cover parsing on sample search and listing pages, the extra fields, fail-loudly behaviour, block detection, URL building, de-duplication and the page-load cap. They don't contact Autotrader.
+
+## Price tracker and dashboard
+
+`auto_trader.py` makes one-off CSV exports. The `tracker` package re-runs saved searches on a schedule, keeps every price it sees in a SQLite database (`data/cars.db`), and shows the history in a Streamlit dashboard.
+
+### Set up
+
+```bash
+pip install -r requirements.txt
+cp tracker.example.toml tracker.toml
+```
+
+Edit `tracker.toml`:
+
+- **`[sites.autotrader] terms`** starts as `"unchecked"`, and the tracker refuses to run a site until it says `"allowed"`. Read the site's terms of use first.
+- **`[[searches]]`** are the searches to re-run. The example tracks the Aston Martin DB9. You can set filters (`make`, `model`, `postcode`, `year_from`, `price_to`, `max_mileage` and so on) or paste a search URL from your browser as `url`, which is the most reliable option. Only `postcode`, `make`, `fuel` and the year filters have been used against the live site so far.
+- **`[[watchlist]]`** lists specific cars by advert URL, with an optional `target_price`.
+- **`[alerts]`** chooses where alerts go: `console`, `ntfy` (free phone push), `email` or `none`.
+
+Run every command from this folder.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `python -m tracker run` | Runs every saved search, then checks watched cars that the searches didn't show, then sends alerts |
+| `python -m tracker run --search aston-martin-db9 --show-browser` | One search, with the browser visible |
+| `python -m tracker watch add <advert URL> --target 30000` | Watch a car. It's checked on every run, even if no search shows it |
+| `python -m tracker watch list` / `watch remove <URL>` | Show or remove watched cars |
+| `python -m tracker status` | What's tracked and how the last runs went |
+| `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history, to try the dashboard |
+
+Exit codes match `auto_trader.py` (0 fine, 1 errors, 2 blocked, 3 layout changed), plus 4 when a site's terms aren't marked allowed.
+
+### Dashboard
+
+```bash
+streamlit run dashboard.py                        # the database in tracker.toml
+streamlit run dashboard.py -- --db data/demo.db   # or any other database
+```
+
+It opens at http://localhost:8501 and has five pages:
+
+- **Watchlist:** a card per watched car with its price, change, days listed and a small price chart.
+- **Car detail:** the price-over-time chart, with Previous and Next buttons to cycle through the watchlist, a search, every car for sale or the cars that have gone. You can watch a car and set a target price here.
+- **Market:** for one search, price against mileage, the median asking price over time, and a sortable table of cars.
+- **Changes:** new listings, price drops and rises, cars that left a search, probably sold, and relisted.
+- **Runs:** each run's page loads, cars seen and errors, so you can see if the scraper broke or was blocked.
+
+### How tracking works
+
+- Each car seen adds an observation when its price or mileage changes. `last_seen` is updated on every run.
+- If a car isn't in a search's results for 2 complete runs in a row, it's marked **missing**. After 7 days missing it's **probably sold** (`delisted`). A run that stops early, for example at the page-load cap, doesn't count against any car.
+- Watched cars that a search didn't show get a direct visit to their advert, so a car that's still for sale but outside your filters isn't reported as sold.
+- If a new advert matches a car that went missing (same make, model, year, fuel and seller town, mileage within 500), it's linked to the same car and reported as **relisted**. If a site shows the registration or VIN, that is used instead. Two live adverts on one site are never merged.
+- Both thresholds are set under `[tracking]` in `tracker.toml`.
+
+### Run it every day
+
+The computer needs to be on at the scheduled time.
+
+**Mac or Linux (cron):** run `crontab -e` and add a line like this, which runs at 7:30 every morning:
+
+```
+30 7 * * * cd /path/to/Autotrader_Web_Scapper && /path/to/venv/bin/python -m tracker run >> tracker-cron.log 2>&1
+```
+
+**Windows (Task Scheduler):** create a basic task that runs daily. Set the program to `C:\path\to\venv\Scripts\python.exe`, the arguments to `-m tracker run`, and "Start in" to the repository folder.
+
+### Adding another site
+
+Write an adapter in `tracker/sites/` with the same methods as `autotrader.py` (`search_url`, `parse_results`, `parse_listing`, `listing_id_from_url`). Register it in `tracker/sites/__init__.py` and add a `[sites.<name>]` section with `terms = "unchecked"` until you've checked that site's terms. Everything else (storage, matching, alerts, dashboard) works unchanged.
+
