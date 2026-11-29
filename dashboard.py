@@ -47,14 +47,19 @@ def conn():
     return tdb.connect(DB)
 
 
-@st.cache_data(ttl=60)
 def q(sql: str, params: tuple = ()) -> pd.DataFrame:
-    with conn() as c:
+    return _q(str(DB), sql, params)
+
+
+@st.cache_data(ttl=60)
+def _q(db: str, sql: str, params: tuple) -> pd.DataFrame:
+    # The database path is part of the cache key, so switching databases never shows another one's rows.
+    with tdb.connect(Path(db)) as c:
         return pd.read_sql_query(sql, c, params=params)
 
 
 def refresh():
-    q.clear()
+    _q.clear()
 
 
 def ts(col: pd.Series) -> pd.Series:
@@ -136,7 +141,10 @@ def page_watchlist():
     st.header("Watchlist")
     df = listings("WHERE w.vehicle_id IS NOT NULL ORDER BY l.status = 'active' DESC, l.last_seen DESC")
     if df.empty:
-        st.info("Nothing watched yet. Open a car on the **Car detail** or **Market** page and click **Watch**, "
+        total = int(q("SELECT COUNT(*) AS n FROM listings WHERE status = 'active'")["n"].iloc[0])
+        st.info("Nothing watched yet. "
+                + (f"There are {total} cars for sale in your searches: see the **Market** page. " if total else "")
+                + "Open a car on the **Car detail** or **Market** page and click **Watch**, "
                 "or add `[[watchlist]]` entries to tracker.toml.")
         return
     cols = st.columns(3)
@@ -169,8 +177,27 @@ def car_list(source: str) -> pd.DataFrame:
         "AND l.status = 'active' ORDER BY l.last_price", (source,))
 
 
+SEARCHES_SQL = """
+SELECT s.name, s.site, COUNT(l.id) AS cars, COALESCE(SUM(l.status = 'active'), 0) AS for_sale
+FROM searches s
+LEFT JOIN listing_searches ls ON ls.search_id = s.id
+LEFT JOIN listings l ON l.id = ls.listing_id
+GROUP BY s.id ORDER BY cars DESC, s.name
+"""
+
+
+def search_options() -> tuple[list[str], dict[str, str]]:
+    """Saved searches with cars first, and a label for each like 'pistonheads-db9-coupe (12 for sale)'."""
+    df = q(SEARCHES_SQL)
+    labels = {}
+    for _, r in df.iterrows():
+        n = int(r["for_sale"] or 0)
+        labels[r["name"]] = f"{r['name']} ({n} for sale)" if r["cars"] else f"{r['name']} (no cars yet)"
+    return df["name"].tolist(), labels
+
+
 def page_car():
-    searches = q("SELECT name FROM searches ORDER BY name")["name"].tolist()
+    searches, _ = search_options()
     sources = ["Watchlist", "All for sale", "Probably sold"] + searches
     top = st.columns([2, 4, 1, 1])
     source = top[0].selectbox("Cars from", sources, index=sources.index(st.session_state.get("source", "Watchlist"))
@@ -275,11 +302,11 @@ def market_history(df: pd.DataFrame, obs: pd.DataFrame) -> pd.DataFrame:
 
 
 def page_market():
-    searches = q("SELECT name FROM searches ORDER BY name")["name"].tolist()
+    searches, labels = search_options()
     if not searches:
         st.info("No saved searches have run yet. Add one to tracker.toml and run `python -m tracker run`.")
         return
-    name = st.selectbox("Search", searches)
+    name = st.selectbox("Search", searches, format_func=lambda n: labels.get(n, n))
     st.header(f"Market: {name}")
     df = listings("WHERE l.id IN (SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?)", (name,))
     if df.empty:
@@ -392,6 +419,11 @@ def page_runs():
 # ------------------------------------------------------------------ layout
 
 PAGES = {"Watchlist": page_watchlist, "Car detail": page_car, "Market": page_market, "Changes": page_changes, "Runs": page_runs}
+
+if "page" not in st.session_state and DB.exists():
+    # Open on the watchlist once something is watched; until then the Market page is where the cars are.
+    watched = not q("SELECT 1 FROM watchlist LIMIT 1").empty
+    st.session_state["page"] = "Watchlist" if watched else "Market"
 
 with st.sidebar:
     st.title("Car price tracker")

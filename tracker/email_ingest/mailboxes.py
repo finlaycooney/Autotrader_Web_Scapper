@@ -133,6 +133,29 @@ class FilesMailbox:
                 yield f.read_bytes()
 
 
+PLACEHOLDER_USERS = {"", "you@example.com"}
+
+
+def not_set_up(cfg: dict, token_dir: Path) -> str | None:
+    """Why email reading can't run yet (no account, password or credentials), or None if it looks set up."""
+    backend = cfg.get("backend", "imap")
+    if backend == "imap":
+        if (cfg.get("imap_user") or "").strip().lower() in PLACEHOLDER_USERS:
+            return "no imap_user in [email]"
+        if not os.environ.get(cfg.get("imap_password_env") or ""):
+            return f"the {cfg.get('imap_password_env')} environment variable isn't set"
+        return None
+    if backend == "gmail_api":
+        creds = Path(cfg.get("gmail_credentials") or "credentials.json").expanduser()
+        token = Path(cfg["gmail_token"]).expanduser() if cfg.get("gmail_token") else token_dir / "gmail-token.json"
+        if not creds.exists() and not token.exists():
+            return f"no Gmail credentials file ({creds}) or saved token"
+        return None
+    if backend == "files" and not cfg.get("files"):
+        return "no files listed in [email] files"
+    return None
+
+
 def open_mailbox(cfg: dict, token_dir: Path, files: list[Path] | None = None):
     if files:
         return FilesMailbox(files)
