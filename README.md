@@ -138,7 +138,7 @@ Run every command from this folder.
 | `python -m tracker import <file>` | Imports captures exported from the extension |
 | `python -m tracker status` | What's tracked and how the last runs went |
 | `python -m tracker probe pistonheads-db9-coupe` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
-| `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history, to try the dashboard |
+| `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history across several sites, to try the dashboard |
 
 Exit codes match `auto_trader.py` (0 fine, 1 errors, 2 blocked, 3 layout changed), plus 4 when a site's terms aren't marked allowed.
 
@@ -149,11 +149,19 @@ streamlit run dashboard.py                        # the database in tracker.toml
 streamlit run dashboard.py -- --db data/demo.db   # or any other database
 ```
 
-It opens at http://localhost:8501 and has five pages:
+It opens at http://localhost:8501 and has six pages:
 
 - **Watchlist:** a card per watched car with its price, change, days listed and a small price chart.
 - **Car detail:** the price-over-time chart, with Previous and Next buttons to cycle through the watchlist, a search, every car for sale or the cars that have gone. You can watch a car and set a target price here.
 - **Market:** for one search, price against mileage, the median asking price over time, and a sortable table of cars.
+- **Charts:** the whole market across every site and search, with filters for search, model or variant text, sites, model years, and whether to include cars that have gone. Totals at the top count a car advertised on two sites once. Hover any dot for the car; click it to open the advert or its Car detail page. Charts:
+  - price against mileage, shaded by model year
+  - price by model year, Coupe and Volante as separate series with a median line each
+  - dealer and private asking prices
+  - the spread of asking prices on a chosen date (default today), with an optional second date to compare
+  - cars for sale and median asking price on each site
+
+  Each chart is one entry in `CHARTS` in `tracker/charts.py`, so new ones slot in without touching the page.
 - **Changes:** new listings, price drops and rises, cars that left a search, probably sold, and relisted.
 - **Runs:** each run's page loads, cars seen and errors, so you can see if the scraper broke or was blocked.
 

@@ -14,9 +14,19 @@ from . import db
 DEMO_SEARCH = "demo-aston-martin-db9"
 TOWNS = ["Reading", "Leeds", "Guildford", "Bristol", "Manchester", "Cheltenham", "Edinburgh", "Norwich", "Watford"]
 VARIANTS = ["5.9 V12 Touchtronic", "5.9 V12 Volante Touchtronic", "5.9 V12 Manual", "6.0 V12 Touchtronic II"]
+# (site, advert URL pattern, share of cars, seller type when the site only lists dealer stock). The URLs are invented.
+SITES = [
+    ("pistonheads", "https://www.pistonheads.com/buy/listing/{}", 5, None),
+    ("autotrader", "https://www.autotrader.co.uk/car-details/{}", 5, None),
+    ("carandclassic", "https://www.carandclassic.com/car/{}", 3, None),
+    ("collectingcars", "https://collectingcars.com/for-sale/{}", 2, "Private"),
+    ("justastons", "https://www.justastons.com/stock/{}", 2, "Dealer"),
+    ("mcgurk", "https://www.mcgurk.com/aston-martin-for-sale/{}", 1, "Dealer"),
+    ("nicholasmee", "https://www.nicholasmee.co.uk/stock/{}", 1, "Dealer"),
+]
 
 
-def build(path: Path, cars: int = 18, days: int = 90, seed: int = 9) -> Path:
+def build(path: Path, cars: int = 40, days: int = 90, seed: int = 9) -> Path:
     rnd = random.Random(seed)
     if path.exists():
         path.unlink()
@@ -57,8 +67,10 @@ def build(path: Path, cars: int = 18, days: int = 90, seed: int = 9) -> Path:
         gone = rnd.random() < 0.45 and start - life > 0
         end = start - life if gone else 0
         town = rnd.choice(TOWNS)
-        seller = "Private" if rnd.random() < 0.2 else "Dealer"
+        site, url, _, forced = rnd.choices(SITES, weights=[x[2] for x in SITES])[0]
+        seller = forced or ("Private" if rnd.random() < 0.3 else "Dealer")
         variant = rnd.choice(VARIANTS)
+        price += (3000 if "Volante" in variant else 0) + (-2500 if seller == "Private" else 0)
         cur = conn.execute("INSERT INTO vehicles (make, model, year, fuel, created_at) VALUES ('Aston Martin', 'DB9', ?, 'Petrol', ?)",
                            (year, iso(today - timedelta(days=start))))
         vid = cur.lastrowid
@@ -66,9 +78,9 @@ def build(path: Path, cars: int = 18, days: int = 90, seed: int = 9) -> Path:
         cur = conn.execute(
             "INSERT INTO listings (site, site_listing_id, url, vehicle_id, match_kind, title, subtitle, make, model, year, fuel, "
             "full_service_history, write_off_category, previous_owners, seller_type, seller_location, distance_miles, "
-            "first_seen, status) VALUES ('autotrader', ?, ?, ?, 'new', 'Aston Martin DB9', ?, 'Aston Martin', 'DB9', ?, 'Petrol', "
+            "first_seen, status) VALUES (?, ?, ?, ?, 'new', 'Aston Martin DB9', ?, 'Aston Martin', 'DB9', ?, 'Petrol', "
             "?, ?, ?, ?, ?, ?, ?, 'active')",
-            (lid_site, f"https://www.autotrader.co.uk/car-details/{lid_site}", vid, variant, year,
+            (site, lid_site, url.format(lid_site), vid, variant, year,
              rnd.choice(["Y", "Y", "N", None]), rnd.choice([None, None, None, "Cat S"]) if seller == "Private" else None,
              rnd.randint(1, 6), seller, town, rnd.randint(3, 380), iso(today - timedelta(days=start))),
         )
@@ -108,6 +120,23 @@ def build(path: Path, cars: int = 18, days: int = 90, seed: int = 9) -> Path:
 
     active = [x for x in listing_ids
               if conn.execute("SELECT status FROM listings WHERE id = ?", (x[0],)).fetchone()[0] == "active"]
+    # Dealers often advertise the same car on PistonHeads too: copy a few dealer-site adverts there, same car and prices.
+    dealer_sites = [x[0] for x in SITES if x[3] == "Dealer"]
+    copied = [x for x in active if conn.execute("SELECT site FROM listings WHERE id = ?", (x[0],)).fetchone()[0] in dealer_sites][:3]
+    for lid, vid in copied:
+        new_id = "9" + conn.execute("SELECT site_listing_id FROM listings WHERE id = ?", (lid,)).fetchone()[0][1:]
+        cur = conn.execute(
+            "INSERT INTO listings (site, site_listing_id, url, vehicle_id, match_kind, title, subtitle, make, model, year, fuel, "
+            "full_service_history, write_off_category, previous_owners, seller_type, seller_location, distance_miles, "
+            "first_price, last_price, last_mileage, first_seen, last_seen, status, status_changed_at) "
+            "SELECT 'pistonheads', ?, ?, vehicle_id, 'exact', title, subtitle, make, model, year, fuel, full_service_history, "
+            "write_off_category, previous_owners, seller_type, seller_location, distance_miles, first_price, last_price, "
+            "last_mileage, first_seen, last_seen, status, status_changed_at FROM listings WHERE id = ?",
+            (new_id, SITES[0][1].format(new_id), lid))
+        conn.execute("INSERT INTO observations (listing_id, run_id, seen_at, price_gbp, mileage, source) "
+                     "SELECT ?, run_id, seen_at, price_gbp, mileage, source FROM observations WHERE listing_id = ?", (cur.lastrowid, lid))
+        conn.execute("INSERT INTO listing_searches (listing_id, search_id, first_run_id, last_run_id) "
+                     "SELECT ?, search_id, first_run_id, last_run_id FROM listing_searches WHERE listing_id = ?", (cur.lastrowid, lid))
     for lid, vid in active[:4]:
         last = conn.execute("SELECT last_price FROM listings WHERE id = ?", (lid,)).fetchone()[0]
         conn.execute("INSERT INTO watchlist (vehicle_id, note, target_price, added_at, source) VALUES (?, ?, ?, ?, 'config')",

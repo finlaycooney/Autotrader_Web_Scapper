@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from tracker import charts
 from tracker import db as tdb
 from tracker.demo import DEMO_SEARCH
 
@@ -116,7 +118,7 @@ def price_figure(hist: pd.DataFrame, height=340, compact=False, target=None) -> 
         end = now() if g["status"].iloc[0] == "active" else ts(pd.Series([g["last_seen"].iloc[0]])).iloc[0]
         x = list(g["seen_at"]) + [max(end, g["seen_at"].iloc[-1])]
         y = list(g["price_gbp"]) + [g["price_gbp"].iloc[-1]]
-        name = f"{g['site'].iloc[0].title()} advert {g['site_listing_id'].iloc[0][-6:]}"
+        name = f"{charts.site_name(g['site'].iloc[0])} advert {g['site_listing_id'].iloc[0][-6:]}"
         color = SERIES[min(i, len(SERIES) - 1)]
         fig.add_trace(go.Scatter(
             x=x, y=y, mode="lines" if compact else "lines+markers", line=dict(shape="hv", width=2, color=color),
@@ -160,9 +162,12 @@ def page_watchlist():
             st.caption(f"{STATUS_LABEL.get(r['status'], r['status'])} · {r['days_listed']} days listed · "
                        f"{max(0, r['price_changes'])} price change(s)"
                        + (f" · target {money(r['target_price'])}" if r["target_price"] else ""))
-            if st.button("Open", key=f"open{r['id']}"):
-                st.session_state.update(page="Car detail", source="Watchlist", car_vehicle=int(r["vehicle_id"]))
-                st.rerun()
+            st.button("Open", key=f"open{r['id']}", on_click=open_car, args=(int(r["vehicle_id"]), "Watchlist"))
+
+
+def open_car(vehicle_id: int, source: str):
+    """Button callback: callbacks run before the page picker is drawn, so they may change the page."""
+    st.session_state.update(page="Car detail", source=source, car_vehicle=vehicle_id)
 
 
 def car_list(source: str) -> pd.DataFrame:
@@ -416,9 +421,131 @@ def page_runs():
     st.caption("Exit codes: 0 fine, 1 errors, 2 blocked, 3 page layout changed, 4 site terms not marked allowed.")
 
 
+def search_members(name: str) -> set[int]:
+    df = q("SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?", (name,))
+    return set(df["listing_id"].astype(int))
+
+
+def observations_for(ids: list[int]) -> pd.DataFrame:
+    marks = ",".join("?" * len(ids))
+    df = q(f"SELECT listing_id, seen_at, price_gbp FROM observations WHERE listing_id IN ({marks}) ORDER BY seen_at", tuple(ids))
+    if not df.empty:
+        df["seen_at"] = ts(df["seen_at"])
+    return df
+
+
+def chart_filters(cars: pd.DataFrame) -> charts.Filters:
+    searches, labels = search_options()
+    row = st.columns([2, 2, 2.6, 2, 1.5], vertical_alignment="bottom")
+    search = row[0].selectbox("Search", [None] + searches,
+                              format_func=lambda n: "All searches" if n is None else labels.get(n, n), key="ch_search")
+    text = row[1].text_input("Model or variant", placeholder="e.g. Volante, GT, Manual", key="ch_text")
+    sites = row[2].multiselect("Sites", sorted(cars["site"].unique()), format_func=charts.site_name,
+                               placeholder="All sites", key="ch_sites")
+    years = cars["year"].dropna().astype(int)
+    span = None
+    if years.nunique() > 1:
+        span = row[3].slider("Model years", int(years.min()), int(years.max()), (int(years.min()), int(years.max())),
+                             key="ch_years")
+    gone = row[4].selectbox("Cars", ["For sale", "With gone"], key="ch_gone",
+                            help="'With gone' also charts cars that have left the sites, at their last asking price.") == "With gone"
+    return charts.Filters(search=search, text=text, sites=sites, include_gone=gone, years=span)
+
+
+def picked_car(event, cars: pd.DataFrame, key: str):
+    """Shows the advert a click on a chart point picked, with links to the advert and to Car detail."""
+    points = (event or {}).get("selection", {}).get("points", []) if event else []
+    ids = [charts.point_id(p) for p in points]
+    ids = [i for i in ids if i is not None]
+    if not ids:
+        return
+    match = cars[cars["id"] == int(ids[0])]
+    if match.empty:
+        return
+    r = match.iloc[0]
+    with st.container(border=True):
+        st.markdown(f"**{r['name']}** · {money(r['last_price'])}  \n{r['hover'].split('<br>', 1)[1].replace('<br>', ' · ')}")
+        b, c = st.columns(2)
+        if r["url"]:
+            b.link_button("Open the advert", r["url"], width="stretch")
+        c.button("Car detail", key=f"pick_{key}", width="stretch", on_click=open_car,
+                 args=(int(r["vehicle_id"]), "All for sale" if r["status"] == "active" else "Probably sold"))
+
+
+def date_controls(cars: pd.DataFrame, key: str) -> list:
+    """A date (default today) and, optionally, a second date to compare it with."""
+    first = cars["first_seen_ts"].min().date() if not cars.empty else now().date()
+    today = now().date()
+    a, b, c = st.columns([2, 1.4, 2], vertical_alignment="bottom")
+    day = a.date_input("On", value=today, min_value=first, max_value=today, key=f"{key}_day", format="DD/MM/YYYY")
+    compare = b.toggle("Compare", key=f"{key}_compare", help="Overlay a second date to see how prices have moved.")
+    other = None
+    if compare:
+        default = max(first, today - pd.Timedelta(days=30))
+        other = c.date_input("With", value=default, min_value=first, max_value=today, key=f"{key}_other", format="DD/MM/YYYY")
+    return [pd.Timestamp(day)] + ([pd.Timestamp(other)] if other else [])
+
+
+def draw_chart(chart: charts.Chart, data: charts.ChartData):
+    with st.container(border=True):
+        st.markdown(f"**{chart.title}**")
+        if chart.controls == "dates":
+            data.options["dates"] = date_controls(data.history, chart.key)
+        fig = chart.build(data)
+        if fig is None:
+            st.caption("Not enough cars with this information yet.")
+            return
+        event = st.plotly_chart(fig, width="stretch", key=f"chart_{chart.key}", config={"displayModeBar": False},
+                                on_select="rerun" if chart.clickable else "ignore", selection_mode="points")
+        note = chart.note(data) if chart.note else None
+        st.caption(" ".join(x for x in [note, chart.caption] if x))
+        if chart.clickable:
+            picked_car(event, data.cars, chart.key)
+
+
+def page_charts():
+    st.header("Charts")
+    every = listings()
+    if every.empty:
+        st.info("No cars recorded yet. Run `python -m tracker run`, or try the demo database.")
+        return
+    every = charts.prepare(every)
+    f = chart_filters(every)
+    cars = charts.apply_filters(every, f, search_members(f.search) if f.search else None)
+    if cars.empty:
+        st.info("No cars match these filters.")
+        return
+
+    t = charts.market_totals(cars)
+    m = st.columns(5)
+    m[0].metric("Cars for sale", t["cars_for_sale"], help="A car advertised on two sites counts once.")
+    m[1].metric("Adverts", t["adverts"])
+    m[2].metric("Median asking price", money(t["median_price"]))
+    m[3].metric("Sites", t["sites"])
+    m[4].metric("On more than one site", t["on_several_sites"])
+    st.caption("Hover a dot for the car; click it to open the advert or its Car detail page.")
+
+    history = charts.apply_filters(every, replace(f, include_gone=True), search_members(f.search) if f.search else None)
+    data = charts.ChartData(cars, observations_for, history=history)
+    for row in charts.rows(charts.CHARTS):
+        for col, chart in zip(st.columns(len(row)), row):
+            with col:
+                draw_chart(chart, data)
+
+    with st.expander(f"The {len(cars)} adverts in these charts"):
+        view = cars[["name", "subtitle", "body", "price", "mileage", "seller", "site_label", "seller_location", "status", "url"]].copy()
+        view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
+        st.dataframe(view.sort_values("price"), hide_index=True, width="stretch", column_config={
+            "name": "Car", "subtitle": "Variant", "body": "Body", "price": st.column_config.NumberColumn("Price (£)", format="localized"),
+            "mileage": st.column_config.NumberColumn("Mileage", format="localized"), "seller": "Seller", "site_label": "Site",
+            "seller_location": "Town", "status": "Status", "url": st.column_config.LinkColumn("Advert", display_text="Open"),
+        })
+
+
 # ------------------------------------------------------------------ layout
 
-PAGES = {"Watchlist": page_watchlist, "Car detail": page_car, "Market": page_market, "Changes": page_changes, "Runs": page_runs}
+PAGES = {"Watchlist": page_watchlist, "Car detail": page_car, "Market": page_market, "Charts": page_charts,
+         "Changes": page_changes, "Runs": page_runs}
 
 if "page" not in st.session_state and DB.exists():
     # Open on the watchlist once something is watched; until then the Market page is where the cars are.
