@@ -1,4 +1,8 @@
 venv/
-.git/
+output/
+debug/
+scraper.log
+__pycache__/
+.pytest_cache/
 .vscode/
 instructions.txt
