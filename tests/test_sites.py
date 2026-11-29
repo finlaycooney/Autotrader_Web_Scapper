@@ -270,9 +270,10 @@ def test_mcgurk_stock_and_sold():
     url = a.search_url({**DB9, "stock": "sold"}, 1, a.default_base_url)
     _, sold, pages, kept = parse("mcgurk", "mcgurk_sold.html", url=url)
     assert pages == 31
-    assert [summary(r) for r in sold] == [("2009-aston-martin-db9-coupe", 2009, 38850, None, "sold"),
-                                          ("1963-aston-martin-db5-lhd-for-sale", 1963, None, None, "sold")]
-    assert [r.site_listing_id for r in kept] == ["2009-aston-martin-db9-coupe"]
+    # WooCommerce puts the £ in its own element: "£ | 299,850.00"
+    assert [summary(r) for r in sold] == [("1963-aston-martin-db5-lhd-for-sale", 1963, None, None, "sold"),
+                                          ("1970-aston-martin-db6-mk2-vantage", 1970, 299850, None, "sold")]
+    assert kept == []
     page = a.parse_listing(fixture("mcgurk_listing.html"), "https://mcgurk.com/aston-martin-for-sale/aston-martin-db9-volante-2008/")
     assert (page.gone, page.price_gbp, page.fields["mileage"], page.fields["previous_owners"], page.fields["year"]) == \
         (False, 42850, 11733, 2, 2008)
@@ -289,24 +290,40 @@ def test_chiltern_stock():
     assert len(kept) == 2
 
 
-def test_nicholas_mee_stock_skips_enquiry_and_search_links():
+def test_nicholas_mee_stock_cards_not_the_carousel():
     _, records, _, kept = parse("nicholasmee", "nicholasmee_stock.html")
-    assert [summary(r) for r in records] == [("20901089", 1970, 399999, 41000, None), ("21781978", 2016, 84950, 14200, None)]
-    assert records[0].previous_owners == 3
-    assert [r.site_listing_id for r in kept] == ["21781978"]
+    # the carousel slide for 20901089 comes first on the page; its stock card is the one read
+    assert [summary(r) for r in records] == [
+        ("21853036", 1965, None, 1431, None),  # "POA": the price in the page data isn't shown, so isn't used
+        ("20901089", 1970, 399999, 41000, None),
+        ("21691857", 2011, 59950, 17864, "reserved"),
+    ]
+    db9 = records[2]
+    assert (db9.title, db9.model, db9.reg, db9.previous_owners) == \
+        ("2011 Aston Martin DB9 Volante Le Sport", "DB9 Volante Le Sport", "GL61XDZ", 4)
+    assert [r.site_listing_id for r in kept] == ["21691857"]
 
 
-def test_just_astons_space_separated_prices_and_sold_cards_dropped():
+def test_just_astons_stock_grid_and_sold_cards_dropped():
     _, records, _, kept = parse("justastons", "justastons_stock.html")
-    assert [summary(r) for r in records] == [("aston-martin-db9-coupe", 2006, 31500, 48000, None)]
-    assert kept == records
+    # the sold V8 Vantage 4.3 is left out; the "special offer" tile doesn't add a duplicate
+    assert [summary(r) for r in records] == [
+        ("aston-martin-v8-vantage-4-7-manual", 2007, 27000, 65000, None),
+        ("aston-martin-db7-vantage-volante", 2004, 39000, 9000, None),
+        ("volkswagen-e-golf", 2011, 38500, 2100, None),
+    ]
+    # the card heading is a placeholder ("Aston Martin 2004 Vantage 330"); the photo's alt text is the real title
+    assert records[1].title == "Aston Martin DB7 Vantage Volante"
+    assert kept == []
 
 
 def test_collecting_cars_live_and_sold():
     _, live, _, kept = parse("collectingcars", "collectingcars_live.html")
     (lot,) = kept
-    assert summary(lot) == ("2007-aston-martin-db9-17", 2007, 11750, 21390, "live")
-    assert lot.raw["bids"] == 30 and lot.seller_location == "Norfolk" and lot.subtitle == "Current bid"
+    # the lot sits in a grid next to promo tiles, so its card stops at its own <li>
+    assert summary(lot) == ("2007-aston-martin-db9-17", 2007, 15500, 21390, "live")
+    assert lot.title == "2007 Aston Martin DB9 - 21,390 Miles"
+    assert lot.raw["bids"] == 40 and lot.seller_location == "Norfolk" and lot.subtitle == "Current bid"
     a = get_adapter("collectingcars")
     url = a.search_url({**DB9, "stage": "sold"}, 1, a.default_base_url)
     _, sold, pages, _ = parse("collectingcars", "collectingcars_sold.html", url=url)
@@ -320,12 +337,55 @@ def test_collecting_cars_live_and_sold():
 
 
 def test_parkers_results():
-    _, records, pages, kept = parse("parkers", "parkers_results.html")
-    assert [summary(r) for r in records] == [("73012345", 2008, 28970, 64165, None), ("73099999", 2016, 76900, 9335, None)]
-    assert pages == 4 and len(kept) == 2
+    a, records, pages, kept = parse("parkers", "parkers_results.html")
+    assert [summary(r) for r in records] == [
+        ("917674580596127", 2007, 23495, 64316, None),
+        ("723714580561737", 2007, 24000, 59958, None),
+        ("805344579815972", 2008, 31490, 58618, None),
+    ]
+    r = records[2]
+    assert (r.title, r.subtitle, r.seller_name, r.seller_location) == \
+        ("Aston Martin DB9 Coupe (2008/08)", "V12 Volante Touchtronic (470bhp) 2d Auto", "Auto Clicker Ltd", "Congleton")
+    assert pages is None and len(kept) == 3
+    # the page says 18 for sale but shows fewer, so a run can't mark unseen cars missing
+    assert a.partial_results(fixture("parkers_results.html"), records)
+    # adverts and the full results list are disallowed by robots.txt, and are never loaded
+    robots = RobotsTxt.parse(PARKERS_ROBOTS)
+    assert robots.allowed(a.search_url(DB9, 1, a.default_base_url))
+    assert not robots.allowed(records[0].url)
+    assert not robots.allowed("https://www.parkers.co.uk/cars-for-sale/search-results/?_qs=abc")
     with pytest.raises(at.SelectorError):
         get_adapter("parkers").parse_results("<html><body>Parkers has 32 for sale</body></html>",
                                              "https://www.parkers.co.uk/aston-martin/db9/for-sale/", "https://www.parkers.co.uk")
+
+
+PARKERS_ROBOTS = """User-agent: *
+Disallow: /*usedcfs
+Disallow: /*?*_qs=*
+Disallow: */company-car-tax/?*yearplate*
+Disallow: /purchase/*
+Disallow: /*itm_source=bibblio
+Disallow: /*itm_source=Bibblio
+
+User-agent: Alexibot
+User-agent: CheeseBot
+Disallow: /
+"""
+
+
+def test_parkers_run_is_incomplete_so_hidden_cars_stay_put(tmp_path):
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"parkers": {"terms": "allowed"}},
+        "searches": [{**DB9, "name": "parkers-db9", "site": "parkers", "max_pages": 4}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    url = "https://www.parkers.co.uk/aston-martin/db9/for-sale/"
+    fetcher = FakeFetcher({url: fixture("parkers_results.html")}, robots_txt={"https://www.parkers.co.uk": PARKERS_ROBOTS})
+    result = run_site(conn, cfg, "parkers", cfg.searches, fetcher)
+    assert result.exit_code == 0 and result.seen == 3 and fetcher.requested == [url]
+    assert "(incomplete)" in result.messages[0]
 
 
 def test_car_and_classic_results():

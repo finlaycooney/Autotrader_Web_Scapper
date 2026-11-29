@@ -182,12 +182,16 @@ class Tracker:
         run_id = db.start_run(conn, self.site, search["name"])
         loads_before, seen, new, complete, code, error = self.fetcher.loads, 0, 0, False, OK, None
         try:
-            page, total, seen_ids = 1, None, set()
+            page, total, seen_ids, only_some = 1, None, set(), False
             keep = getattr(self.adapter, "keep", None)
             while True:
                 url = self.adapter.search_url(search, page, self.rules.base_url)
                 html = self.fetcher.get(url)
                 records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
+                partial = getattr(self.adapter, "partial_results", None)
+                if partial is not None and partial(html, records):
+                    # the page shows only some of the cars, so missing ones may just be hidden
+                    only_some = True
                 # Sites that only link the next few pages reveal more as we go, so the total can grow.
                 total = max(total or 1, min(found_total or 1, at.SITE_MAX_PAGES))
                 ids = {r.site_listing_id for r in records}
@@ -220,6 +224,9 @@ class Tracker:
                                 search["name"], search["max_pages"], total)
                     break
                 page += 1
+            if complete and only_some:
+                log.info("%s: the site shows only some of its cars, so cars not seen aren't marked missing.", search["name"])
+                complete = False
             if complete:
                 self._mark_unseen(search, search_id, run_id)
         except at.LoadLimitReached as e:

@@ -72,6 +72,7 @@ def to_int(s: str) -> int:
 
 def first_price(text: str) -> int | None:
     """The first £ figure that isn't a monthly finance payment."""
+    text = re.sub(r"£[\s|]+(?=\d)", "£", text)  # "£ | 42,850.00" when the symbol is in its own element
     for m in PRICE_RE.finditer(text):
         if not at.MONTHLY_RE.match(text[m.end():]):
             return to_int(m.group(1))
@@ -138,6 +139,9 @@ class CardSite:
     filter_model_locally = True  # keep only cards whose title contains the search's model
     listing_path_re: re.Pattern | None = None  # final URL must match this, or the listing counts as gone
     make_default = "Aston Martin"
+    # CSS selector for one car's card, where a site's markup has been checked. Without it (or when it
+    # matches nothing) cards are found from their links, as described at the top of this file.
+    card_selector: str | None = None
 
     # ------------------------------------------------------------------ URLs
 
@@ -169,6 +173,20 @@ class CardSite:
 
     def find_cards(self, soup: BeautifulSoup, base_url: str) -> list[tuple[str, str, Tag]]:
         """(listing_id, absolute url, card element) for each car on the page, in page order."""
+        if self.card_selector:
+            cards, seen = [], set()
+            for card in soup.select(self.card_selector):
+                for a in card.find_all("a", href=True):
+                    url = urljoin(base_url, a["href"]).split("#")[0].split("?")[0]
+                    lid = self.listing_id_from_url(url)
+                    if lid:
+                        if lid not in seen:
+                            seen.add(lid)
+                            cards.append((lid, url, card))
+                        break
+            if cards:
+                return cards
+            log.warning("%s: no '%s' cards on the page; finding cars from their links instead.", self.name, self.card_selector)
         by_id: dict[str, tuple[str, list[Tag]]] = {}
         for a in soup.find_all("a", href=True):
             url = urljoin(base_url, a["href"]).split("#")[0]
@@ -184,6 +202,8 @@ class CardSite:
     def _card_for(self, anchor: Tag, lid: str) -> Tag:
         node = anchor
         for _ in range(8):
+            if node.name in ("li", "article"):
+                break  # a list item or article is a whole card; above it are its neighbours (adverts, promos)
             parent = node.parent
             if parent is None or parent.name in ("body", "html", "[document]"):
                 break
