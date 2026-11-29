@@ -34,6 +34,12 @@ def main(argv=None) -> int:
     wr = wsub.add_parser("remove", help="Stop watching a car")
     wr.add_argument("url")
 
+    e = sub.add_parser("email", help="Read Autotrader alert emails into the tracker (never loads Autotrader's site)")
+    e.add_argument("--days", type=int, help="How far back to look (default: [email] lookback_days)")
+    e.add_argument("--file", action="append", type=Path, help="Read this .eml file or folder instead of the mailbox")
+    e.add_argument("--dry-run", action="store_true", help="Show what the emails contain without saving anything")
+    e.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
+
     sub.add_parser("status", help="Show what's tracked and the last runs")
     d = sub.add_parser("demo", help="Build a demo database with made-up history, to try the dashboard")
     d.add_argument("--path", default="data/demo.db")
@@ -62,6 +68,11 @@ def main(argv=None) -> int:
         return cmd_run(conn, cfg, args)
     if args.command == "watch":
         return cmd_watch(conn, cfg, args)
+    if args.command == "email":
+        code = cmd_email(conn, cfg, args)
+        if not args.dry_run and not args.no_alerts:
+            send_alerts(conn, cfg)
+        return code
     if args.command == "status":
         return cmd_status(conn)
     return 1
@@ -76,8 +87,8 @@ def cmd_run(conn, cfg, args) -> int:
     sites = sorted({s["site"] for s in searches} | ({args.site} if args.site else set()))
     if not sites and cfg.watchlist:
         sites = sorted(cfg.sites)
-    if not sites:
-        print("Nothing to run: add a [[searches]] entry or a [[watchlist]] car to tracker.toml.")
+    if not sites and not cfg.email["enabled"]:
+        print("Nothing to run: add a [[searches]] entry, a [[watchlist]] car or an [email] section to tracker.toml.")
         return 0
     worst = 0
     for site in sites:
@@ -108,13 +119,53 @@ def cmd_run(conn, cfg, args) -> int:
             logging.info("%s: %s", site, m)
         logging.info("%s: %s cars seen, %s new, %s page loads", site, result.seen, result.new, result.page_loads)
         worst = max(worst, result.exit_code)
+    if cfg.email["enabled"] and not args.search and args.site in (None, "autotrader"):
+        worst = max(worst, cmd_email(conn, cfg, argparse.Namespace(days=None, file=None, dry_run=False)))
     if not args.no_alerts:
-        try:
-            sent = alerts.send(conn, cfg.alerts)
-            logging.info("%s alert(s) sent via %s", sent, cfg.alerts["channel"])
-        except Exception as e:  # don't lose the run over a failed notification; events stay unsent for next time
-            logging.error("Couldn't send alerts: %s", e)
+        send_alerts(conn, cfg)
     return worst
+
+
+def send_alerts(conn, cfg) -> None:
+    try:
+        sent = alerts.send(conn, cfg.alerts)
+        logging.info("%s alert(s) sent via %s", sent, cfg.alerts["channel"])
+    except Exception as e:  # don't lose the run over a failed notification; events stay unsent for next time
+        logging.error("Couldn't send alerts: %s", e)
+
+
+def cmd_email(conn, cfg, args) -> int:
+    from .email_ingest import ingest
+    from .email_ingest.mailboxes import MailboxError, open_mailbox
+
+    try:
+        mailbox = open_mailbox(cfg.email, cfg.database.parent, files=args.file)
+        result = ingest(conn, cfg, mailbox, days=args.days, dry_run=args.dry_run)
+    except MailboxError as e:
+        logging.error("%s", e)
+        return 1
+    except Exception as e:  # e.g. a login failure or a network error
+        logging.exception("Email: stopping after an error: %s", e)
+        return 1
+    if args.dry_run:
+        for a in result.parsed:
+            when = f"{a.received_at:%Y-%m-%d %H:%M}" if a.received_at else "(no date)"
+            print(f"{when} {a.sender} | {a.subject} | {len(a.cars)} car(s){' | price alert' if a.price_alert else ''}")
+            for c in a.cars:
+                r = c.record
+                was = f" (was £{c.was_price_gbp:,})" if c.was_price_gbp else ""
+                price = f"£{r.price_gbp:,}" if r.price_gbp is not None else "no price"
+                miles = f"{r.mileage:,} miles" if r.mileage is not None else "no mileage"
+                print(f"   {r.site_listing_id} | {r.year or '?'} {r.title or '(no title)'} | {r.subtitle or ''} | "
+                      f"{price}{was} | {miles} | {r.seller_location or ''}")
+        print(f"{result.emails} alert email(s), {result.cars} car(s); {result.skipped} skipped (read before or not an alert). "
+              "Nothing saved (dry run).")
+        return 0
+    logging.info("Email: %s alert email(s), %s car sighting(s), %s new; %s skipped", result.emails, result.cars,
+                 result.new, result.skipped)
+    for subject in result.no_cars:
+        logging.warning("Email: no cars found in '%s'", subject)
+    return 0
 
 
 def cmd_watch(conn, cfg, args) -> int:

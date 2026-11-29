@@ -49,3 +49,20 @@ alert_new = true           # send an alert when a new car appears in this search
 # url = "https://www.autotrader.co.uk/car-details/202611010000001"
 # target_price = 30000
 # note = "Silver, dealer in Reading"
+
+# Autotrader alert emails. Autotrader's robots.txt blocks its search pages, so instead of scraping, the
+# tracker reads the alert emails for your saved searches. Run `python -m tracker email --dry-run` to try it.
+[email]
+enabled = true                 # `python -m tracker run` also reads new alert emails
+backend = "imap"               # "imap" (app password) or "gmail_api" (OAuth, see README)
+imap_host = "imap.gmail.com"
+imap_user = "you@example.com"
+imap_password_env = "TRACKER_IMAP_PASSWORD"   # the app password is read from this environment variable
+imap_folder = "[Gmail]/All Mail"
+# gmail_credentials = "credentials.json"      # for backend = "gmail_api"
+senders = ["autotrader.co.uk"]
+exclude_senders = ["comms@info.autotrader.co.uk"]   # Autotrader's marketing newsletter
+# query = "subject:DB9"        # extra Gmail search terms, to keep to one saved search
+lookback_days = 30
+search_name = "autotrader-db9-alerts"   # how these cars are grouped in the dashboard
+alert_new = true

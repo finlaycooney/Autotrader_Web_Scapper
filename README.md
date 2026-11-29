@@ -162,6 +162,21 @@ It opens at http://localhost:8501 and has five pages:
 - If a new advert matches a car that went missing (same make, model, year, fuel and seller town, mileage within 500), it's linked to the same car and reported as **relisted**. If a site shows the registration or VIN, that is used instead. Two live adverts on one site are never merged.
 - Both thresholds are set under `[tracking]` in `tracker.toml`.
 
+### Autotrader alert emails
+
+Autotrader's robots.txt blocks its search and listing pages, so the tracker doesn't load them. Instead it reads the alert emails Autotrader sends for a saved search (new cars, price drops) and records those cars in the same database, so they appear in the dashboard and alerts like any other source. It never requests anything from autotrader.co.uk and never follows the links in the emails. The mailbox is opened read-only: nothing is marked read, moved or deleted.
+
+1. On autotrader.co.uk, save a search (for example Aston Martin DB9) and turn on email alerts for it.
+2. Add an `[email]` section to `tracker.toml` (see `tracker.example.toml`) and pick a way to read your mail:
+   - **IMAP** (default, nothing extra to install). For Gmail, turn on 2-Step Verification, create an app password at https://myaccount.google.com/apppasswords, and put it in the environment: `export TRACKER_IMAP_PASSWORD='abcd efgh ijkl mnop'`. On a Google Workspace account, the admin has to allow IMAP and app passwords.
+   - **Gmail API** (`backend = "gmail_api"`), if app passwords aren't available. Run `pip install -r requirements-gmail.txt`, create a Desktop OAuth client in Google Cloud Console with the Gmail API enabled, and save its JSON as `credentials.json` in the repository folder. The first run opens a browser to sign in; the read-only token is saved as `data/gmail-token.json`.
+3. Check what the emails contain without saving anything: `python -m tracker email --dry-run`
+4. Record them: `python -m tracker email`. With `enabled = true` under `[email]`, `python -m tracker run` does this too, so the daily schedule covers it.
+
+You can also test on saved emails: `python -m tracker email --file path/to/alert.eml --dry-run`.
+
+What emails can't give you: a car only gets a new price point when Autotrader emails about it, so the history is as detailed as the alerts. Emails don't say when a car is sold, so email-only cars stay "for sale" in the dashboard; check the "last seen" date. Fields an alert doesn't show (often service history, owners, write-off category, registration) stay blank.
+
 ### Run it every day
 
 The computer needs to be on at the scheduled time.

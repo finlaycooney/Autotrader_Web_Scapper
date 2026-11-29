@@ -1,0 +1,4 @@
+# Only needed for [email] backend = "gmail_api"
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+google-auth>=2.20

@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS observations (
     seen_at TEXT NOT NULL,
     price_gbp INTEGER,
     mileage INTEGER,
-    source TEXT NOT NULL DEFAULT 'search',   -- 'search' or 'listing_page'
+    source TEXT NOT NULL DEFAULT 'search',   -- 'search', 'listing_page' or 'email'
     raw TEXT
 );
 CREATE INDEX IF NOT EXISTS observations_listing ON observations(listing_id, seen_at);
@@ -95,6 +95,16 @@ CREATE TABLE IF NOT EXISTS events (
     notified INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS events_created ON events(created_at);
+
+CREATE TABLE IF NOT EXISTS email_messages (   -- alert emails already read, so each is recorded once
+    message_id TEXT PRIMARY KEY,
+    received_at TEXT,
+    sender TEXT,
+    subject TEXT,
+    cars INTEGER NOT NULL DEFAULT 0,
+    run_id INTEGER REFERENCES runs(id),
+    read_at TEXT NOT NULL
+);
 """
 
 
