@@ -1,6 +1,7 @@
 """Collecting Cars online auctions (collectingcars.com).
 
-Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a real browser):
+Checked on 2026-11-29 from the cloud through a text-only reader, then probed live from Fin's Mac the same day
+(both searches read correctly; each lot is a <li> in the results grid, next to promo tiles):
 - robots.txt allows everything for `*` except /cdn-cgi/ and two form pages, with Crawl-delay: 1. It blocks
   named AI crawlers, which doesn't apply to the tracker (it checks the `*` group).
 - Live auctions: /buy?query=db9 ("1 lot" today). Each card reads like
@@ -72,6 +73,8 @@ class CollectingCars(CardSite):
         if b:
             rec.raw["bids"] = int(b.group(1))
         m = re.search(r"United Kingdom\s*\|\s*([A-Z][A-Za-z .'-]+)", text)
+        if not m:  # live cards today: "... | 2 days | Norfolk | 40 Bids", with no "United Kingdom"
+            m = re.search(r"\|\s*([A-Z][A-Za-z .'-]+?)\s*\|\s*\d+\s+Bids?\b", text)
         if m:
             rec.seller_location = m.group(1).strip()
         return rec

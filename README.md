@@ -207,8 +207,8 @@ The computer needs to be on at the scheduled time.
 | Autotrader | `autotrader` | Search results and adverts. Its robots.txt currently disallows both, so the tracker won't load them |
 | PistonHeads | `pistonheads` | Search results (`/buy/search`) and adverts (`/buy/listing/...`) |
 | Collecting Cars | `collectingcars` | Live auctions (`/buy?query=db9`, price is the current bid) and results (`stage = "sold"`, `/sold?query=db9`). Many sold prices need a sign-in and are stored without a price |
-| Car & Classic | `carandclassic` | Classifieds and auctions. Not checked from here (the site refused the cloud), so the default URL is a guess: paste a search URL as `url` |
-| Parkers | `parkers` | Dealer cars for sale (`/<make>/<model>/for-sale/`). Its valuations aren't adverts, so they aren't tracked |
+| Car & Classic | `carandclassic` | Classifieds and auctions. Blocked: its robots.txt answers 403 behind a bot check, so the tracker loads nothing there and the search is skipped each run |
+| Parkers | `parkers` | Dealer cars for sale (`/<make>/<model>/for-sale/`). robots.txt blocks the adverts and the full results list, so only the cars on the model page are read (12 of 18 DB9s today), and cars that drop off it aren't marked missing. Its valuations aren't adverts, so they aren't tracked |
 | Nicholas Mee | `nicholasmee` | The stock page. robots.txt disallows its search, so that isn't used. The page loads more cars with a button the tracker doesn't press, so it may only see the first few |
 | McGurk | `mcgurk` | The stock page, and `stock = "sold"` for the recently-sold pages, which show sold prices |
 | Chiltern Aston Centre | `chilternaston` | The stock page. "Deposit Taken" cars are kept, with no price |

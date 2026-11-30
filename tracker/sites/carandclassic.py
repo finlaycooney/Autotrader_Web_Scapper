@@ -1,8 +1,10 @@
 """Car & Classic (www.carandclassic.com): classifieds and auctions.
 
-Not checked: the site refused every request from the cloud on 2026-11-29, so its robots.txt, search URLs
-and page layout are unverified. The tracker checks robots.txt before every page, so if it disallows
-these pages nothing is loaded.
+Blocked. Probed live from Fin's Mac on 2026-11-29: https://www.carandclassic.com/robots.txt answers
+403 with a Cloudflare "Just a moment..." bot check, so robots.txt can't be read. The tracker treats an
+unreadable robots.txt as "keep out of the whole site" (see tracker/robots.py), so no page on this site
+is ever loaded, and the bot check is never attempted. If the site starts serving robots.txt normally,
+the search runs again with no code change; the selectors below are still unverified guesses.
 
 What is known from search-engine results:
 - Classified adverts: /car/C1234567 (older ones /l/C1234567). The C-number is the listing ID.
