@@ -329,11 +329,32 @@ def test_collecting_cars_live_and_sold():
     _, sold, pages, _ = parse("collectingcars", "collectingcars_sold.html", url=url)
     assert pages == 3
     assert [summary(r) for r in sold] == [
-        ("2007-aston-martin-db9-16", 2007, 21001, None, "sold"),
-        ("2013-aston-martin-db9-4", 2013, None, None, "sold"),
+        ("2007-aston-martin-db9-16", 2007, 21001, 66000, "sold"),  # mileage only in the page data
+        # the page data has a price, but the card asks you to sign in to see it, so it isn't used
+        ("2013-aston-martin-db9-4", 2013, None, 41200, "sold"),
         ("2016-aston-martin-db9-gt-007-bond-edition", 2016, 85000, 13290, "sold"),
     ]
     assert sold[0].raw["ended"] == "2026-11-02" and sold[1].raw.get("price_hidden")
+    assert sold[0].raw["bids"] == 39 and sold[1].seller_location == "Meaux"
+
+
+def test_collecting_cars_never_uses_hidden_sold_prices():
+    from tracker.sites.collectingcars import embedded_lots
+
+    a = get_adapter("collectingcars")
+    url = a.search_url({**DB9, "stage": "sold"}, 1, a.default_base_url)
+    html = fixture("collectingcars_sold.html")
+    # a card with no price text: the data's price is used only when the site says it's public
+    html = html.replace("<p>Sold £21,001</p>", "")
+    records, _ = a.parse_results(html, url, a.default_base_url)
+    assert records[0].price_gbp == 21001
+    hidden = html.replace('"isSoldPriceHidden":false,"listingStage":"sold","location":"Norfolk"',
+                          '"isSoldPriceHidden":true,"listingStage":"sold","location":"Norfolk"')
+    records, _ = a.parse_results(hidden, url, a.default_base_url)
+    assert records[0].price_gbp is None and records[0].raw.get("price_hidden")
+    # JSON embedded inside a JS string is read too
+    escaped = '<script>self.push([1,"{\\"objectID\\":\\"1\\",\\"slug\\":\\"x-db9\\"}"])</script>'
+    assert list(embedded_lots(escaped)) == ["x-db9"]
 
 
 def test_parkers_results():
@@ -429,12 +450,40 @@ def test_pistonheads_db9_model_ids_and_robots():
     for s in (coupe, volante):
         for page in (1, 2):
             assert robots.allowed(ph.search_url(s, page, PH))
-    # sponsored cards are dropped once the site filters by model; they show up in their own model's search
-    records, _ = ph.parse_results(fixture("pistonheads_results.html"), ph.search_url(coupe, 1, PH), PH)
-    sponsored = records[0]
-    assert sponsored.raw.get("sponsored")
-    sponsored.title = "Aston Martin DB9 Volante"
-    assert not ph.keep(sponsored, coupe) and ph.keep(sponsored, PH_SEARCH)
+
+
+def test_pistonheads_reads_page_data_and_keeps_featured_cars():
+    """From the 2026-11-30 live probe: featured DB9s were wrongly dropped and one car was missed."""
+    ph = get_adapter("pistonheads")
+    search = {**PH_SEARCH, "model_id": "DB9 Coupe"}
+    url = ph.search_url(search, 1, PH)
+    records, pages = ph.parse_results(fixture("pistonheads_db9_coupe.html"), url, PH)
+    # page order, each car once (the featured car repeats), only ids the page lists, and the car with no card
+    assert [r.site_listing_id for r in records] == ["20527117", "20943954", "21244349", "21377115"]
+    assert pages == 2  # "27 ... cars found", 16 a page
+    assert all(ph.keep(r, search) for r in records)  # including the featured car and the headline without "DB9"
+    a2, featured, poa, only_in_data = records
+    assert (a2.title, a2.make, a2.model, a2.year, a2.price_gbp, a2.mileage) == (
+        "Aston Martin DB9 6.0 V12", "Aston Martin", "DB9 Coupe", 2013, 55995, 33197)
+    assert (a2.seller_type, a2.seller_name, a2.seller_location) == ("Dealer", "A2 Car Sales", "Whitstable")
+    assert a2.url == f"{PH}/buy/listing/20527117" and a2.colour == "White"
+    assert featured.raw.get("featured") and featured.price_gbp == 44950
+    assert poa.price_gbp is None and poa.raw.get("price_on_application") and poa.seller_type == "Private"
+    assert poa.seller_name is None and poa.seller_location == "Leeds"
+    assert (only_in_data.price_gbp, only_in_data.mileage, only_in_data.year) == (38500, 58210, 2008)
+    # later pages work out the same count from the heading
+    _, later = ph.parse_results(fixture("pistonheads_db9_coupe.html"), ph.search_url(search, 2, PH), PH)
+    assert later == 2
+
+
+def test_pistonheads_falls_back_to_card_text_without_page_data():
+    ph = get_adapter("pistonheads")
+    html = fixture("pistonheads_db9_coupe.html")
+    broken = html.replace('id="__NEXT_DATA__"', 'id="other"')
+    records, pages = ph.parse_results(broken, f"{PH}/buy/search?make-id=14&model-id=218", PH)
+    assert [r.site_listing_id for r in records] == ["20943954", "20527117", "21244349"]
+    assert pages == 2
+    assert records[0].price_gbp == 44950 and records[0].seller_location == "Hatfield"
 
 
 def test_example_config_loads():
@@ -451,7 +500,12 @@ def test_pistonheads_page_count_only_from_page_one():
     html = fixture("pistonheads_results.html")
     _, first = ph.parse_results(html, f"{PH}/buy/search?make-id=14", PH)
     _, later = ph.parse_results(html, f"{PH}/buy/search?make-id=14&page=5", PH)
-    assert first == 45 and later is None  # page 5 still says "viewed 16 of 711"; it mustn't become 100 pages
+    # page 5 still says "viewed 16 of 711"; it mustn't become 100 pages. The heading's "711 ... cars found" is
+    # the same on every page, so later pages give the same answer.
+    assert first == 45 and later == 45
+    no_heading = html.replace("711 Aston Martin cars found", "Aston Martin")
+    _, later = ph.parse_results(no_heading, f"{PH}/buy/search?make-id=14&page=5", PH)
+    assert later is None
 
 
 def test_email_not_set_up_reasons(tmp_path, monkeypatch):

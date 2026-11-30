@@ -11,18 +11,31 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
   name from MODEL_IDS. Without one the tracker reads every Aston Martin page and keeps the DB9s.
 - Results show 16 cars then "View more". Fin's live probe on 2026-11-29 read page 1 fine (19 cars, 46 pages
   for all Aston Martins); robots.txt allows ?page=2.
-- Sponsored cards can be any model, so they're left out of model-filtered searches. The same car also
-  appears as a normal card in its own model's search.
+- Fin's live probe on 2026-11-30 (DB9 Coupe and Volante pages) showed:
+  - The heading says "27 Aston Martin DB9 Coupe cars found". Pages hold 16 cars.
+  - 3 featured cards sit at the top of each page. They were the same model as the search (DB9s) and are
+    repeated further down the page, so they're kept, once each. (An earlier version dropped them.)
+  - The page embeds its data as JSON (<script id="__NEXT_DATA__">, props.pageProps.__APOLLO_STATE__), with
+    one "Advert:<id>" object per car (headline, price, year, specificationData.mileage, modelAnalyticsName,
+    isFeatured, isPriceOnApplication) and one "Seller:<id>" object (name, location, sellerType). The page's
+    own list of advert ids is pageDna.product.ids. The tracker reads cars from that JSON and falls back to
+    the card text when it's missing. One coupe card was missed by the card text and is in the JSON.
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 from urllib.parse import parse_qsl, urlparse
 
-from bs4 import Tag
+from bs4 import BeautifulSoup, Tag
+
+import auto_trader as at
 
 from .base import CarRecord
 from .generic import CardSite
+
+log = logging.getLogger("tracker")
 
 MAKE_IDS = {"aston martin": 14}  # from the site's own make filter; add others as you find them
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
@@ -61,10 +74,71 @@ class PistonHeads(CardSite):
         query += [(k, str(v)) for k, v in (search.get("extra_params") or {}).items()]
         return self.search_path, query
 
-    def keep(self, rec: CarRecord, search: dict) -> bool:
-        if rec.raw.get("sponsored") and (search.get("model_id") or search.get("url")):
-            return False
-        return super().keep(rec, search)
+    page_size = 16
+
+    def parse_results(self, html: str, url: str, base_url: str):
+        soup = BeautifulSoup(html, "html.parser")
+        records = self.records_from_next_data(soup, base_url)
+        if not records:
+            return super().parse_results(html, url, base_url)
+        if all(r.price_gbp is None for r in records) and not any(r.raw.get("price_on_application") for r in records):
+            raise at.SelectorError(
+                f"{self.name}: found {len(records)} cars in the page data on {url} but no prices on any of them. "
+                f"The data layout has probably changed: check tracker/sites/{self.name}.py."
+            )
+        return records, self.total_pages(soup, soup.get_text(" ", strip=True), url)
+
+    def records_from_next_data(self, soup: BeautifulSoup, base_url: str) -> list[CarRecord]:
+        """Cars from the page's embedded JSON, in page order, each once. Empty if the JSON isn't there."""
+        tag = soup.find("script", id="__NEXT_DATA__")
+        if not tag or not tag.string:
+            return []
+        try:
+            props = json.loads(tag.string)["props"]["pageProps"]
+            state = props["__APOLLO_STATE__"]
+        except (ValueError, KeyError, TypeError):
+            log.warning("%s: couldn't read the page data; reading the cards' text instead.", self.name)
+            return []
+        adverts = {k.split(":", 1)[1]: v for k, v in state.items() if k.startswith("Advert:") and isinstance(v, dict)}
+        ids = ((props.get("pageDna") or {}).get("product") or {}).get("ids") or list(adverts)
+        records, seen = [], set()
+        for lid in map(str, ids):
+            if lid in seen or lid not in adverts:
+                continue
+            seen.add(lid)
+            records.append(self.record_from_advert(lid, adverts[lid], state, base_url))
+        return records
+
+    def record_from_advert(self, lid: str, ad: dict, state: dict, base_url: str) -> CarRecord:
+        spec = ad.get("specificationData") or {}
+        seller = state.get(((ad.get("seller") or {}).get("__ref")) or "", {}) or {}
+        poa = bool(ad.get("isPriceOnApplication") or ad.get("isPriceOnAuction"))
+        price = ad.get("price") if isinstance(ad.get("price"), (int, float)) and not poa else None
+        miles = spec.get("mileage")
+        rec = CarRecord(
+            site=self.name, site_listing_id=lid, url=f"{base_url.rstrip('/')}/buy/listing/{lid}",
+            title=(ad.get("headline") or "").strip() or None,
+            make=ad.get("makeAnalyticsName") or None, model=ad.get("modelAnalyticsName") or None,
+            year=ad.get("year") if isinstance(ad.get("year"), int) else None,
+            price_gbp=int(price) if price else None,
+            mileage=int(miles) if isinstance(miles, (int, float)) else None,
+            fuel=spec.get("fuelType") or None, colour=spec.get("colour") or None,
+            seller_name=seller.get("name") or None,
+            seller_location=re.sub(r",\s*United Kingdom$", "", seller.get("location") or "") or None,
+        )
+        kind = (seller.get("sellerType") or "").lower()
+        if kind:
+            rec.seller_type = "Dealer" if kind == "trade" else "Private" if kind == "private" else seller["sellerType"]
+        if ad.get("isFeatured"):
+            rec.raw["featured"] = True
+        if poa:
+            rec.raw["price_on_application"] = True
+            rec.subtitle = "Price on application"
+        if spec.get("bodyType"):
+            rec.raw["body"] = spec["bodyType"]
+        if spec.get("transmissionType"):
+            rec.raw["gearbox"] = spec["transmissionType"]
+        return rec
 
     def refine(self, rec: CarRecord, card: Tag, text: str) -> None:
         chunks = [c.strip() for c in text.split("|") if c.strip()]
@@ -82,8 +156,13 @@ class PistonHeads(CardSite):
                         break
 
     def total_pages(self, soup, text: str, page_url: str):
-        """'You've viewed 16 of 732 results' -> 46 pages. Falls back to any ?page= links."""
+        """'You've viewed 16 of 732 results' or '27 ... cars found' -> pages of 16. Falls back to ?page= links."""
         page = int(dict(parse_qsl(urlparse(page_url).query)).get("page", "1") or 1)
+        h1 = soup.find("h1")
+        found = FOUND_RE.search(h1.get_text(" ", strip=True)) if h1 else None
+        if found and not (page == 1 and VIEWED_RE.search(text)):
+            # the heading's count is the whole search, so it gives the same answer on every page
+            return max(1, -(-int(found.group(1).replace(",", "")) // self.page_size))
         m = VIEWED_RE.search(text)
         if m and page == 1:
             # Only page 1's count is used: later pages repeat "viewed 16 of N", which would look like
@@ -96,4 +175,5 @@ class PistonHeads(CardSite):
         return super().total_pages(soup, text, page_url)
 
 
+FOUND_RE = re.compile(r"^([\d,]+)\b.*\bcars?\s+found\b", re.I)
 VIEWED_RE = re.compile(r"viewed\s+([\d,]+)\s+of\s+([\d,]+)\s+results", re.I)
