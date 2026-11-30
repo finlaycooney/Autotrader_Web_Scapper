@@ -80,7 +80,8 @@ def test_prices_on_uses_the_price_each_car_had_that_day():
 
 def test_every_chart_draws_and_skips_cleanly_when_empty():
     df = frame([dict(id=i, vehicle_id=i, last_price=20000 + 2500 * i, year=2005 + i, last_mileage=90000 - 5000 * i,
-                     seller_type="Private" if i % 3 == 0 else "Dealer", subtitle="Volante" if i % 2 else "Coupe")
+                     seller_type="Private" if i % 3 == 0 else "Dealer", subtitle="Volante" if i % 2 else "Coupe",
+                     full_service_history="Y" if i % 2 else "N", previous_owners=i % 5 + 1, write_off_category="None declared")
                 for i in range(1, 9)])
     obs = pd.DataFrame({"listing_id": df["id"], "seen_at": df["first_seen_ts"], "price_gbp": df["last_price"]})
     data = charts.ChartData(df, lambda ids: obs[obs["listing_id"].isin(ids)],
@@ -90,6 +91,71 @@ def test_every_chart_draws_and_skips_cleanly_when_empty():
     empty = charts.ChartData(df.iloc[0:0], lambda ids: obs.iloc[0:0])
     for c in charts.CHARTS:
         assert c.build(empty) is None, c.key
+
+
+def market(n=24, seed=3, **effects):
+    """Cars priced by a known rule (year, body, mileage, history, owners) plus noise, to check the model finds it."""
+    import numpy as np
+
+    rnd = np.random.default_rng(seed)
+    rows = []
+    for i in range(n):
+        year = int(rnd.integers(2005, 2016))
+        miles = int(max(5000, rnd.normal(5000 * (2026 - year), 8000)))
+        volante = i % 3 == 0
+        fsh, owners = bool(i % 2), int(rnd.integers(1, 7))
+        price = 30000 * 1.08 ** (year - 2010) * 0.97 ** (miles / 10000) * (1.1 if volante else 1)
+        price *= effects.get("fsh", 1.0) if fsh else 1.0
+        price *= effects.get("owners", 1.0) if owners <= charts.LOW_OWNERS else 1.0
+        price *= float(np.exp(rnd.normal(0, effects.get("noise", 0.04))))
+        rows.append(dict(id=i + 1, vehicle_id=i + 1, year=year, last_mileage=miles, last_price=int(price),
+                         subtitle="5.9 V12 Volante" if volante else "5.9 V12", full_service_history="Y" if fsh else "N",
+                         previous_owners=owners, write_off_category="None declared"))
+    return frame(rows)
+
+
+def test_expected_price_finds_a_car_priced_well_under_the_rest():
+    df = market()
+    df.loc[df["id"] == 5, "last_price"] = (df.loc[df["id"] == 5, "last_price"] * 0.7).astype(int)
+    df = charts.prepare(df.drop(columns=["body", "seller", "site_label", "price", "mileage", "hover"]))
+    fit = charts.expected_prices(df)
+    assert fit is not None and "mileage" in fit.terms and fit.with_mileage == len(df)
+    gaps = fit.cars.set_index("id")["gap_pct"]
+    assert gaps.idxmin() == 5 and gaps[5] < -20      # left out of its own fit, so it can't hide itself
+    assert gaps.drop(5).abs().median() < 8
+    assert fit.r2 > 0.8
+
+
+def test_expected_price_counts_a_car_on_two_sites_once_and_needs_enough_cars():
+    df = market(n=8)
+    twin = df.iloc[[0]].assign(id=99, site="justastons")
+    fit = charts.expected_prices(pd.concat([df, twin]))
+    assert len(fit.cars) == 8
+    assert charts.expected_prices(df.iloc[:5]) is None
+
+
+def test_expected_price_leaves_mileage_out_when_too_few_cars_have_it():
+    df = market(n=12)
+    df.loc[df.index[3:], "mileage"] = None
+    fit = charts.expected_prices(df)
+    assert "mileage" not in fit.terms and fit.with_mileage == 0
+    assert "Too few cars have a mileage" in charts.price_vs_expected_note(charts.ChartData(df))
+
+
+def test_premiums_recover_a_known_service_history_premium():
+    t = charts.premiums(market(n=40, fsh=1.12)).set_index("factor")
+    fsh = t.loc["Full service history"]
+    assert 6 < fsh["premium_pct"] < 18 and fsh["lo_pct"] > 0       # clear of zero
+    owners = t.loc[f"{charts.LOW_OWNERS} or fewer owners"]
+    assert owners["lo_pct"] < 0 < owners["hi_pct"]                   # no effect built in, so the range spans zero
+    assert pd.isna(t.loc["No Cat (write-off) history", "premium_pct"])  # every car is "None declared": no other side
+
+
+def test_premiums_say_why_when_nothing_is_recorded():
+    df = market(n=10).assign(full_service_history=None, previous_owners=None, write_off_category=None)
+    data = charts.ChartData(df)
+    assert charts.premium_chart(data) is None
+    assert "details = true" in charts.premium_empty(data)
 
 
 def test_point_id_accepts_each_shape_streamlit_sends():

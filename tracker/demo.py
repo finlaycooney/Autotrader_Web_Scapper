@@ -71,6 +71,11 @@ def build(path: Path, cars: int = 40, days: int = 90, seed: int = 9) -> Path:
         seller = forced or ("Private" if rnd.random() < 0.3 else "Dealer")
         variant = rnd.choice(VARIANTS)
         price += (3000 if "Volante" in variant else 0) + (-2500 if seller == "Private" else 0)
+        # drawn here in the same order as before, so the rest of the demo stays as it was
+        fsh = rnd.choice(["Y", "Y", "N", None])
+        cat = rnd.choice([None, None, None, "Cat S"]) if seller == "Private" else None
+        owners = rnd.randint(1, 6)
+        price = int(round((price * (1.06 if fsh == "Y" else 1) * (0.8 if cat else 1) + (1500 if owners <= 3 else 0)) / 250.0) * 250)
         cur = conn.execute("INSERT INTO vehicles (make, model, year, fuel, created_at) VALUES ('Aston Martin', 'DB9', ?, 'Petrol', ?)",
                            (year, iso(today - timedelta(days=start))))
         vid = cur.lastrowid
@@ -81,8 +86,7 @@ def build(path: Path, cars: int = 40, days: int = 90, seed: int = 9) -> Path:
             "first_seen, status) VALUES (?, ?, ?, ?, 'new', 'Aston Martin DB9', ?, 'Aston Martin', 'DB9', ?, 'Petrol', "
             "?, ?, ?, ?, ?, ?, ?, 'active')",
             (site, lid_site, url.format(lid_site), vid, variant, year,
-             rnd.choice(["Y", "Y", "N", None]), rnd.choice([None, None, None, "Cat S"]) if seller == "Private" else None,
-             rnd.randint(1, 6), seller, town, rnd.randint(3, 380), iso(today - timedelta(days=start))),
+             fsh, cat or ("None declared" if fsh else None), owners, seller, town, rnd.randint(3, 380), iso(today - timedelta(days=start))),
         )
         lid = cur.lastrowid
         listing_ids.append((lid, vid))
