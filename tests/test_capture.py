@@ -335,3 +335,10 @@ def test_extension_keeps_only_marked_scripts():
     content = (EXT / "content.js").read_text()
     assert "site.keepScriptsWith && el.textContent.includes(site.keepScriptsWith)" in content
     assert "keepScriptsWith: '\"objectID\"'" in (EXT / "sites.js").read_text()
+
+
+def test_extension_waits_for_new_results_after_in_page_navigation():
+    """Autotrader changes the address before swapping in the new results; the old cards mustn't be sent as the new page."""
+    content = (EXT / "content.js").read_text()
+    assert "if (staleLinks !== null && links === staleLinks) return null;" in content
+    assert "staleLinks = sentLinks;" in content and "sentLinks = links;" in content

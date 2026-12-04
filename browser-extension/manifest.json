@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Car Price Tracker capture",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Sends cars on the car-sale pages you open (Autotrader, PistonHeads, Collecting Cars) to your local price tracker. It never opens, loads or fetches pages itself.",
   "permissions": [
     "storage",

@@ -21,6 +21,9 @@ CARS = cars.DEFAULT_CARS
     ("BMW 3 Series 335i Luxury", 2012, "BMW 335i (F30)", "Sport / Luxury / SE"),
     ("BMW 3 Series 3.0 335d M Sport Saloon xDrive", 2017, cars.OTHER, None),   # diesel
     ("BMW 3 Series 335i M Sport Coupe", 2012, cars.OTHER, None),              # E92
+    ("BMW 3 Series 3.0 335i M Sport DCT Euro 5 2dr", 2012, cars.OTHER, None),  # E92, as Autotrader writes it
+    ("BMW 3 Series 3.0 335i ActiveHybrid 3 Luxury Auto Euro 5 (s/s) 4dr", 2012, cars.OTHER, None),
+    ("BMW 3 Series 3.0 335i M Sport Auto Euro 6 (s/s) 4dr", 2014, "BMW 335i (F30)", "M Sport"),
     ("BMW 3 Series 335i M Sport Touring", 2014, cars.OTHER, None),
     ("BMW 3 Series 335i SE", 2010, cars.OTHER, None),                         # E90, too early
     ("BMW 3 Series 335i Gran Turismo", 2014, cars.OTHER, None),

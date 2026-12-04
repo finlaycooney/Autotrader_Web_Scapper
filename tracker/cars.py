@@ -114,7 +114,9 @@ DEFAULT_CARS = [
     Car(
         name="BMW 335i (F30)",
         match=["335i", r"\b335\b(?!\s*d)"],
+        # Autotrader often says "2dr" rather than coupe/convertible (E92/E93); ActiveHybrid 3 is a different model.
         exclude=["335d", "touring", "estate", "coupe", "convertible", "cabrio", "gran turismo", r"\bgt\b",
+                 r"\b2\s?dr\b", r"\b2[\s-]door\b", "activehybrid", "active hybrid", "hybrid",
                  "alpina", r"\be9[0-3]\b", r"\bf3[1-4]\b", r"\bg2[01]\b", "diesel",
                  r"\b(?:3[1-4][0-9]|m?1[2-4]0)(?!5)[id]\b(?<!335i)"],  # other models: 340i, 330i, 320d, M140i...
         year_from=2012,
