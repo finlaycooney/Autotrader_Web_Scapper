@@ -74,8 +74,8 @@ def test_example_config_has_the_new_cars():
     for s in cfg.searches:
         by_car.setdefault(s.get("car"), []).append(s["name"])
     assert "pistonheads-alpina-b3" in by_car["Alpina B3/D3"]
-    assert "collectingcars-335i-sold" in by_car["BMW 335i (F30)"]
-    assert "pistonheads-335i" not in by_car["BMW 335i (F30)"]  # waits for its pasted URL
+    # the 335i searches all wait to be switched on: PistonHeads for a pasted URL, Collecting Cars for its bot check
+    assert "BMW 335i (F30)" not in by_car
     ph = get_adapter("pistonheads")
     assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
         "https://www.pistonheads.com/buy/search?make-id=2904&model-id=3287"
@@ -181,3 +181,15 @@ def test_dashboard_car_picker(mixed_db, monkeypatch, car, expect_search):
             assert app.sidebar.selectbox[0].value == car
             assert app.main.selectbox[0].value == expect_search
             assert any(m.value == "1" for m in app.metric if m.label == "For sale now")
+
+
+def test_collecting_cars_make_and_live_search_drops_sold_lots():
+    cc = get_adapter("collectingcars")
+    page = "<html><body><ul>" + lot("2014-bmw-335i", "2014 BMW 335i M Sport - 41,000 Miles", 14000) + \
+        '<li><a href="/for-sale/2004-alpina-b3s"><h3>2004 ALPINA (E46) B3 S COUPE</h3></a><p>Sold</p>' \
+        "<p>Sign in to view sold price</p><p>02/11/2021</p></li></ul></body></html>"
+    records, _ = cc.parse_results(page, CC_URL, cc.default_base_url)
+    assert [(r.make, r.model) for r in records] == [("BMW", "335i M Sport"), ("ALPINA", "(E46) B3 S COUPE")]
+    live = [r.site_listing_id for r in records if cc.keep(r, {"name": "x", "query": "alpina b3"})]
+    sold = [r.site_listing_id for r in records if cc.keep(r, {"name": "y", "query": "alpina b3", "stage": "sold"})]
+    assert live == ["2014-bmw-335i"] and sold == ["2014-bmw-335i", "2004-alpina-b3s"]

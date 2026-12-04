@@ -21,6 +21,7 @@ import re
 
 from bs4 import BeautifulSoup, Tag
 
+from .autotrader import split_title
 from .base import CarRecord, ListingPage
 from .generic import CardSite, first_price, mileage, visible_text
 
@@ -45,6 +46,10 @@ class CollectingCars(CardSite):
 
     def parse_card(self, lid: str, url: str, card: Tag) -> CarRecord:
         rec = super().parse_card(lid, url, card)
+        # Titles start with the year ("2004 ALPINA (E46) B3 S COUPE - 41,000 Miles"), so split after it.
+        bare = re.sub(r"^\s*(?:19|20)\d{2}\s+", "", re.sub(r"\s+-\s+[\d,.]+k?\s+(?:miles|km)\b.*$", "", rec.title or "", flags=re.I))
+        if bare:
+            rec.make, rec.model = split_title(bare)
         text = card.get_text(" | ", strip=True)
         rec.price_gbp = None
         sold = SOLD_PRICE_RE.search(text)
@@ -78,6 +83,12 @@ class CollectingCars(CardSite):
         if m:
             rec.seller_location = m.group(1).strip()
         return rec
+
+    def keep(self, rec: CarRecord, search: dict) -> bool:
+        """With no live lots for a query, /buy shows past (sold) ones instead; those belong to the sold search."""
+        if search.get("stage") != "sold" and rec.raw.get("status") == "sold":
+            return False
+        return super().keep(rec, search)
 
     def parse_listing(self, html: str, final_url: str) -> ListingPage:
         """An ended auction keeps its page. A sold lot is reported as gone, with its final price if shown."""
