@@ -288,20 +288,20 @@ BMW_URL = BASE + "/car-search?make=BMW&model=3%20Series"
 
 def test_captures_are_sorted_to_tracked_cars_and_others_skipped(ing):
     out = ing.ingest(cap(BMW_URL, BMW_PAGE))
-    assert out.ok and out.cars == 4 and out.skipped_other == 3
-    assert out.by_car == {"BMW 335i (F30)": 2, "Alpina B3/D3": 2}
-    assert out.message == ("4 car(s) recorded (2 BMW 335i (F30), 2 Alpina B3/D3), 4 new. "
-                           "3 other car(s) skipped (not tracked).")
+    assert out.ok and out.cars == 5 and out.skipped_other == 2
+    assert out.by_car == {"BMW 335i (F30)": 3, "Alpina B3/D3": 2}  # the 335i Touring counts since 2026-12-04
+    assert out.message == ("5 car(s) recorded (3 BMW 335i (F30), 2 Alpina B3/D3), 5 new. "
+                           "2 other car(s) skipped (not tracked).")
     ids = [r[0] for r in ing.conn.execute("SELECT site_listing_id FROM listings ORDER BY 1")]
-    assert ids == ["2001", "2002", "2005", "2006"]
-    assert ing.total.by_car == out.by_car and ing.total.skipped_other == 3
+    assert ids == ["2001", "2002", "2004", "2005", "2006"]
+    assert ing.total.by_car == out.by_car and ing.total.skipped_other == 2
 
 
 def test_keep_other_stores_every_car(tmp_path):
     cfg = make_cfg(tmp_path, capture={"keep_other": True})
     ing = capture.Ingestor(db.connect(cfg.database), cfg, debug_dir=tmp_path / "debug", send_alerts=False)
     out = ing.ingest(cap(BMW_URL, BMW_PAGE))
-    assert out.cars == 7 and out.skipped_other == 0 and out.by_car["Other"] == 3
+    assert out.cars == 7 and out.skipped_other == 0 and out.by_car["Other"] == 2
 
 
 def test_untracked_car_already_stored_is_still_updated(ing):

@@ -197,13 +197,13 @@ alert_new = true
 # robots.txt is still behind a bot check, so these cars come from PistonHeads, Collecting Cars and Autotrader emails.
 
 # PistonHeads has no 335 model filter, so this reads every petrol F30 ("3 Series F30 [12-19]", model-id=1706,
-# fuel-type=PTL: 230 cars, about 15 pages, on 2026-12-04) and the car rules keep the 335i saloons. The URL is the
+# fuel-type=PTL: 230 cars, about 15 pages, on 2026-12-04) and the car rules keep the 335is (saloon, Touring, GT). The URL is the
 # "Search 230 cars" link on /buy/bmw/f30-3-series-post-12/fuel/petrol. Pages after the first come from the same
 # request the site's "View more" button makes, so only make-id, model-id and fuel-type can be used in the URL.
 [[searches]]
 name = "pistonheads-335i"
 site = "pistonheads"
-car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons; drops 330i/320i/328i, Touring, GT
+car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons, Tourings and GTs; drops 330i/320i/328i
 url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=1706"
 max_pages = 16
 alert_new = true

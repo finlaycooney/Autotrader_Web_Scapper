@@ -121,7 +121,7 @@ Edit `tracker.toml`:
 
 - **`[sites.autotrader] terms`** starts as `"unchecked"`, and the tracker refuses to run a site until it says `"allowed"`. Read the site's terms of use first.
 - **`[[searches]]`** are the searches to re-run. The example tracks the Aston Martin DB9. You can set filters (`make`, `model`, `postcode`, `year_from`, `price_to`, `max_mileage` and so on) or paste a search URL from your browser as `url`, which is the most reliable option. Only `postcode`, `make`, `fuel` and the year filters have been used against the live site so far.
-- **Tracked cars.** Three are built in (`tracker/cars.py`): the **Aston Martin DB9**, the **BMW 335i (F30)** (2012-2016 saloons; 335d, Touring, Coupe, Convertible and GT left out, so older E90/E92 335is don't get in) and the **Alpina B3/D3** (every generation up to the F30/F31: E36, E46, E90 and F30, but not the 2019-on G20/G21). Set `car = "BMW 335i (F30)"` on a search and only adverts that pass that car's rules are recorded. Add `match_title = false` where the site's own model filter is enough and its card titles leave the model out. Change a car's rules, or add a car, with `[[cars]]` (see `tracker.example.toml`). A search with `enabled = false` stays in the file but isn't run.
+- **Tracked cars.** Three are built in (`tracker/cars.py`): the **Aston Martin DB9**, the **BMW 335i (F30)** (2012-2016 saloon, Touring and Gran Turismo; 335d, Coupe and Convertible left out, so older E90/E92 335is don't get in) and the **Alpina B3/D3** (every generation up to the F30/F31: E36, E46, E90 and F30, but not the 2019-on G20/G21). Set `car = "BMW 335i (F30)"` on a search and only adverts that pass that car's rules are recorded. Add `match_title = false` where the site's own model filter is enough and its card titles leave the model out. Change a car's rules, or add a car, with `[[cars]]` (see `tracker.example.toml`). A search with `enabled = false` stays in the file but isn't run.
 - **`[[watchlist]]`** lists specific cars by advert URL, with an optional `target_price`.
 - **`[alerts]`** chooses where alerts go: `console`, `ntfy` (free phone push), `email` or `none`.
 
@@ -157,7 +157,7 @@ It opens at http://localhost:8501 and has six pages. The **Car** picker at the t
 - **Market:** for one search, price against mileage, the median asking price over time, and a sortable table of cars.
 - **Charts:** the whole market across every site and search, with filters for search, model or variant text, sites, model years, and whether to include cars that have gone. Totals at the top count a car advertised on two sites once. Hover any dot for the car; click it to open the advert or its Car detail page. Charts:
   - price against mileage, shaded by model year
-  - price by model year and version, with a median line each: Coupe and Volante for the DB9, M Sport or not for the 335i, and model and generation for the Alpinas (B3 E90, B3 F30, D3 F30, ...)
+  - price by model year and version, with a median line each: Coupe and Volante for the DB9, M Sport or not and Saloon, Touring or GT for the 335i, and model and generation for the Alpinas (B3 E90, B3 F30, D3 F30, ...)
   - dealer and private asking prices
   - the spread of asking prices on a chosen date (default today), with an optional second date to compare
   - cars for sale and median asking price on each site
@@ -178,7 +178,7 @@ It opens at http://localhost:8501 and has six pages. The **Car** picker at the t
 
 Autotrader's robots.txt blocks its search and listing pages, so the tracker doesn't load them. Instead it reads the alert emails Autotrader sends for a saved search (new cars, price drops) and records those cars in the same database, so they appear in the dashboard and alerts like any other source. It never requests anything from autotrader.co.uk and never follows the links in the emails. The mailbox is opened read-only: nothing is marked read, moved or deleted.
 
-1. On autotrader.co.uk, save a search (for example Aston Martin DB9) and turn on email alerts for it. Save one per car you track (for the BMWs: BMW 3 Series 335i, 2012-2016, saloon; and Alpina B3 and D3, up to 2019). The tracker sorts the cars in the emails by their titles, so one `[email]` section covers every saved search.
+1. On autotrader.co.uk, save a search (for example Aston Martin DB9) and turn on email alerts for it. Save one per car you track (for the BMWs: BMW 3 Series 335i, 2012-2016; and Alpina B3 and D3, up to 2019). The tracker sorts the cars in the emails by their titles, so one `[email]` section covers every saved search.
 2. Add an `[email]` section to `tracker.toml` (see `tracker.example.toml`) and pick a way to read your mail:
    - **IMAP** (default, nothing extra to install). For Gmail, turn on 2-Step Verification, create an app password at https://myaccount.google.com/apppasswords, and put it in the environment: `export TRACKER_IMAP_PASSWORD='abcd efgh ijkl mnop'`. On a Google Workspace account, the admin has to allow IMAP and app passwords.
    - **Gmail API** (`backend = "gmail_api"`), if app passwords aren't available. Run `pip install -r requirements-gmail.txt`, create a Desktop OAuth client in Google Cloud Console with the Gmail API enabled, and save its JSON as `credentials.json` in the repository folder. The first run opens a browser to sign in; the read-only token is saved as `data/gmail-token.json`.
