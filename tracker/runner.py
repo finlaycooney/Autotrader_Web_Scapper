@@ -194,7 +194,9 @@ class Tracker:
                     only_some = True
                 # Sites that only link the next few pages reveal more as we go, so the total can grow.
                 total = max(total or 1, min(found_total or 1, at.SITE_MAX_PAGES))
-                ids = {r.site_listing_id for r in records}
+                # Sponsored/featured cards change from load to load, so they don't count when checking whether the
+                # site has just shown the same page again (PistonHeads ignores ?page= on some searches).
+                ids = {r.site_listing_id for r in records if not r.raw.get("sponsored")} or {r.site_listing_id for r in records}
                 if not records or (page > 1 and ids <= seen_ids):
                     # an empty page, or the site showing the last page again: we've reached the end
                     complete = True

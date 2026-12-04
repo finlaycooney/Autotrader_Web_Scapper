@@ -194,3 +194,29 @@ def test_collecting_cars_make_and_live_search_drops_sold_lots():
     live = [r.site_listing_id for r in records if cc.keep(r, {"name": "x", "query": "alpina b3"})]
     sold = [r.site_listing_id for r in records if cc.keep(r, {"name": "y", "query": "alpina b3", "stage": "sold"})]
     assert live == ["2014-bmw-335i"] and sold == ["2014-bmw-335i", "2004-alpina-b3s"]
+
+
+def ph_card(lid, title, sponsored=False):
+    return (f'<li><a href="/buy/listing/{lid}"><h3>{title}</h3></a>' + ("<p>Sponsored</p>" if sponsored else "")
+            + "<p>£11,995</p><p>2016</p><p>Saloon</p><p>94,370 miles</p><p>Trade seller</p><p>Leeds</p></li>")
+
+
+def test_stops_when_site_ignores_page_param_even_if_sponsored_cards_change(tmp_path):
+    """PistonHeads served page 1 again for ?page=2..15 on the petrol-F30 search; only the sponsored card changed."""
+    base = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=1706"
+    head = "<html><body><p>You've viewed 16 of 230 results</p><ul>"
+    same = ph_card("21307752", "BMW 3 Series 3.0 335i M Sport Auto 4dr") + ph_card("100", "BMW 3 Series 320i Sport")
+    pages = {base: head + same + ph_card("900", "Porsche 911", True) + "</ul></body></html>"}
+    for n in range(2, 16):
+        pages[f"{base}&page={n}"] = head + same + ph_card(str(900 + n), "Audi RS4", True) + "</ul></body></html>"
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"pistonheads": {"terms": "allowed"}},
+        "searches": [{"name": "ph-335i", "site": "pistonheads", "url": base, "car": "BMW 335i (F30)", "max_pages": 16}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    fetcher = FakeFetcher(pages)
+    run_site(conn, cfg, "pistonheads", cfg.searches, fetcher)
+    assert fetcher.loads == 2
+    assert [r[0] for r in conn.execute("SELECT site_listing_id FROM listings")] == ["21307752"]
