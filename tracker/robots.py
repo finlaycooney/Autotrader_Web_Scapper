@@ -13,6 +13,12 @@ follows RFC 9309 instead:
 Where this is stricter than the RFC, it says so:
 - A robots.txt that returns 401 or 403 is treated as "keep out of the whole site".
 - A robots.txt that can't be fetched (network error or 5xx) is treated as "keep out of the whole site".
+- So is a 429 (rate limited, or a bot checkpoint such as Vercel's, which Cazoo shows plain HTTP clients), and
+  a 200 that is really an HTML page rather than a robots.txt file. Only a real 404-style "not found" means
+  the site has no rules.
+- Some sites (Cazoo) answer plain HTTP with a checkpoint but serve robots.txt to a browser. For those sites the
+  tracker reads robots.txt in its own browser instead (SiteRules.robots_in_browser, see fetcher.py), and still
+  keeps out if that doesn't give a real robots.txt either.
 - Crawl-delay isn't in the RFC, but it is honoured when a site sets one.
 """
 from __future__ import annotations
@@ -62,12 +68,18 @@ def _compile(pattern: str) -> re.Pattern:
     return re.compile(body + ("$" if anchored else ""))
 
 
+def looks_like_html(text: str) -> bool:
+    head = text.lstrip()[:500].lower()
+    return head.startswith(("<!doctype html", "<html")) or "<head" in head or "<body" in head
+
+
 @dataclass
 class RobotsTxt:
     rules: list[Rule]
     crawl_delay: float | None = None
     disallow_all: bool = False  # couldn't read the file, or the site refused access to it
     reason: str = ""
+    status: int | None = None  # HTTP status of the robots.txt request, when it failed
 
     @classmethod
     def parse(cls, text: str, user_agent: str = USER_AGENT) -> "RobotsTxt":
@@ -147,16 +159,25 @@ def fetch_robots(origin: str, timeout: float = 20) -> RobotsTxt:
     req = urllib.request.Request(url, headers={"User-Agent": FETCH_UA})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return RobotsTxt.parse(resp.read().decode("utf-8", "replace"))
+            text = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            return RobotsTxt([], disallow_all=True, reason=f"{url} returned {e.code}, so the site is treated as off-limits")
+        if e.code in (401, 403, 429):
+            return RobotsTxt([], disallow_all=True, status=e.code,
+                             reason=f"{url} returned {e.code}, so the site is treated as off-limits")
         if 400 <= e.code < 500:
             log.info("%s returned %s: the site has no robots.txt rules.", url, e.code)
             return RobotsTxt([])
-        return RobotsTxt([], disallow_all=True, reason=f"{url} returned {e.code}, so it couldn't be checked")
+        return RobotsTxt([], disallow_all=True, status=e.code, reason=f"{url} returned {e.code}, so it couldn't be checked")
     except OSError as e:
         return RobotsTxt([], disallow_all=True, reason=f"couldn't fetch {url} ({e}), so it couldn't be checked")
+    return parse_body(text, url)
+
+
+def parse_body(text: str, url: str) -> RobotsTxt:
+    """A fetched robots.txt body. An HTML page (a bot check or error page served with 200) counts as unreadable."""
+    if looks_like_html(text):
+        return RobotsTxt([], disallow_all=True, reason=f"{url} returned a web page, not a robots.txt file, so it couldn't be checked")
+    return RobotsTxt.parse(text)
 
 
 class RobotsGate:

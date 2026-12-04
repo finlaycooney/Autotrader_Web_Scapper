@@ -57,6 +57,32 @@ max_page_loads = 10
 terms = "allowed"
 max_page_loads = 10
 
+# Approved by Fin on 2026-12-04 after checking their terms, on condition that each site's robots.txt is obeyed.
+# AA Cars: robots.txt blocks advert pages and the full search, so only the model pages are read (the latest few
+# cars for each model). Prices come from the cards, and no advert is ever opened.
+[sites.theaa]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 20
+allow_details = false      # robots.txt disallows /used-cars/cardetails*
+
+# Classic Trader: robots.txt has no rules.
+[sites.classictrader]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 20
+
+# Cazoo: robots.txt blocks every URL with a ? (so no page 2) and every advert page, so a search reads one model page.
+# Plain HTTP gets a bot checkpoint for robots.txt, so the tracker reads it in its browser (see tracker/robots.py).
+[sites.cazoo]
+terms = "allowed"
+delay = 8
+jitter = 4
+max_page_loads = 20
+allow_details = false      # robots.txt disallows /cars-for-sale/
+
 [browser]
 name = "firefox"           # or "chrome"
 headless = true
@@ -283,6 +309,95 @@ query = "alpina d3"
 stage = "sold"
 car = "Alpina B3/D3"
 max_pages = 2
+
+# ---------------------------------------------------------------- AA Cars, Classic Trader and Cazoo (2026-12-04)
+
+# AA Cars model pages show only the latest few cars (DB9: 3, Alpina: 6 of 8, 3 Series: 15 of 1,795), so these runs
+# never count as complete and cars that drop off aren't marked missing. Good for spotting new arrivals.
+[[searches]]
+name = "theaa-db9"
+site = "theaa"
+make = "Aston Martin"
+model = "DB9"              # /used-cars/aston-martin/db9
+car = "Aston Martin DB9"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-335i"
+site = "theaa"
+make = "BMW"
+model = "3 Series 335"     # /used-cars/bmw/3-series/335
+car = "BMW 335i (F30)"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-alpina"
+site = "theaa"
+make = "BMW"
+model = "Alpina"           # /used-cars/bmw/alpina (every Alpina; the car rules keep B3s and D3s that say so)
+car = "Alpina B3/D3"
+max_pages = 1
+alert_new = true
+
+# Classic Trader uses its own model names in URLs: the DB9 is "db-9" (written for you from model = "DB9").
+# A name it doesn't know shows every car of that make, so keep max_pages low; the car rules filter them.
+[[searches]]
+name = "classictrader-alpina-b3"
+site = "classictrader"
+make = "Alpina"
+model = "B3"               # /uk/cars/search/alpina/b3
+car = "Alpina B3/D3"
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "classictrader-alpina-d3"
+site = "classictrader"
+make = "Alpina"
+model = "D3"
+car = "Alpina B3/D3"
+max_pages = 2
+alert_new = true
+
+[[searches]]
+name = "classictrader-db9"
+site = "classictrader"
+make = "Aston Martin"
+model = "DB9"              # /uk/cars/search/aston-martin/db-9
+car = "Aston Martin DB9"
+max_pages = 3
+alert_new = true
+
+# Cazoo: one model page per search (no page 2), up to 24 cars. There's no 335i page and the 3 Series page has 4,276
+# cars, so the 335i isn't searched on Cazoo.
+[[searches]]
+name = "cazoo-alpina-b3"
+site = "cazoo"
+make = "BMW"
+model = "Alpina B3"        # /cars/bmw/alpina/b3/
+car = "Alpina B3/D3"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-alpina-d3"
+site = "cazoo"
+make = "BMW"
+model = "Alpina D3"        # /cars/bmw/alpina/d3/
+car = "Alpina B3/D3"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-db9"
+site = "cazoo"
+make = "Aston Martin"
+model = "DB9"              # /cars/aston-martin/db9/
+car = "Aston Martin DB9"
+max_pages = 1
+alert_new = true
 
 # The tracked cars. These three are built in (tracker/cars.py); a [[cars]] entry with the same name changes
 # just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;

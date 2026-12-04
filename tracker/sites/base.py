@@ -61,6 +61,9 @@ class SiteRules:
     max_page_loads: int = 300
     max_retries: int = 3
     allow_details: bool = True
+    # Read robots.txt in the tracker's browser when plain HTTP gets a bot checkpoint instead (Cazoo). Set by the
+    # site's adapter; see tracker/robots.py.
+    robots_in_browser: bool = False
 
     @property
     def terms_ok(self) -> bool:
@@ -178,3 +181,40 @@ def _vehicle_fields(item: dict) -> dict:
         if _name(offers.get("seller")):
             out["seller_name"] = _name(offers["seller"])
     return out
+
+
+def jsonld_list_items(html: str) -> dict[str, dict]:
+    """{advert url: CarRecord fields} for every car in a results page's schema.org ItemList.
+
+    AA Cars, Cazoo and Classic Trader all list the cars on a results page this way, with name, price, year and
+    mileage. Reading it is more robust than the card markup. URLs are returned without query string or #.
+    """
+    from bs4 import BeautifulSoup
+
+    out: dict[str, dict] = {}
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(tag.string or tag.get_text() or "")
+        except ValueError:
+            continue
+        for node in _walk_lists(data):
+            for el in node.get("itemListElement") or []:
+                item = el.get("item") if isinstance(el, dict) else None
+                if not isinstance(item, dict) or not item.get("url"):
+                    continue
+                url = str(item["url"]).split("#")[0].split("?")[0]
+                out[url] = _vehicle_fields(item)
+    return out
+
+
+def _walk_lists(data):
+    if isinstance(data, list):
+        for d in data:
+            yield from _walk_lists(d)
+    elif isinstance(data, dict):
+        if data.get("@type") == "ItemList":
+            yield data
+        for key in ("@graph", "mainEntity"):
+            if key in data:
+                yield from _walk_lists(data[key])

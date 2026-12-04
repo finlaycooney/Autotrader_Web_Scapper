@@ -251,6 +251,9 @@ def test_search_urls_for_each_site():
         "mcgurk": "https://mcgurk.com/used-aston-martins-for-sale/",
         "chilternaston": "https://www.chilternaston.co.uk/aston-martin-sales/for-sale/",
         "justastons": "https://justastons.co.uk/used-car-sales/",
+        "theaa": "https://www.theaa.com/used-cars/aston-martin/db9",
+        "classictrader": "https://www.classic-trader.com/uk/cars/search/aston-martin/db-9",
+        "cazoo": "https://www.cazoo.co.uk/cars/aston-martin/db9/",
     }
     cc = get_adapter("collectingcars")
     assert cc.search_url({**DB9, "stage": "sold"}, 2, cc.default_base_url) == "https://collectingcars.com/sold?query=db9&page=2"

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import auto_trader as at
 
-from .robots import RobotsGate, RobotsRefused, RobotsTxt
+from .robots import RobotsGate, RobotsRefused, RobotsTxt, fetch_robots, looks_like_html, parse_body
 from .sites import SiteRules
 
 log = logging.getLogger("tracker")
@@ -36,7 +36,7 @@ class BrowserFetcher:
         self.rules = rules
         self.browser = browser
         self.pacer = at.Pacer(rules.delay, rules.jitter, rules.max_page_loads)
-        self.robots = robots or RobotsGate()
+        self.robots = robots or RobotsGate(fetch=self._fetch_robots if rules.robots_in_browser else fetch_robots)
         self._driver = None
 
     @property
@@ -57,11 +57,29 @@ class BrowserFetcher:
             log.info("Using robots.txt crawl-delay of %gs.", robots.crawl_delay)
             self.pacer.delay = robots.crawl_delay
 
-    def get(self, url: str) -> str:
-        self.check_robots(url)
+    def _ensure_driver(self):
         if self._driver is None:
             self._driver = at.make_driver(self.browser["name"], self.browser["headless"], self.browser.get("binary") or None)
-        return at.fetch_page(self._driver, self.pacer, url, self.rules.max_retries)
+        return self._driver
+
+    def get(self, url: str) -> str:
+        self.check_robots(url)
+        return at.fetch_page(self._ensure_driver(), self.pacer, url, self.rules.max_retries)
+
+    def _fetch_robots(self, origin: str) -> RobotsTxt:
+        """robots.txt over plain HTTP, and if that gets a 429 or a bot checkpoint, in the browser (one paced page
+        load). Anything other than a real robots.txt still keeps the tracker out of the whole site."""
+        robots = fetch_robots(origin)
+        if not robots.disallow_all or robots.status not in (429, None):
+            return robots
+        url = origin.rstrip("/") + "/robots.txt"
+        log.info("robots.txt: plain HTTP was refused (%s); reading it in the browser instead.", robots.reason)
+        try:
+            driver = self._ensure_driver()
+            html = at.fetch_page(driver, self.pacer, url, self.rules.max_retries)
+        except Exception as e:  # blocked, timeouts: keep out
+            return RobotsTxt([], disallow_all=True, reason=f"{robots.reason}; the browser couldn't read it either ({e})")
+        return parse_body(browser_text(html), url)
 
     def get_json(self, url: str, headers: dict | None = None) -> dict:
         """A JSON request a site's own pages make (e.g. PistonHeads' "View more"). Checked against robots.txt and
@@ -92,6 +110,19 @@ class BrowserFetcher:
             except Exception:
                 pass
             self._driver = None
+
+
+def browser_text(html: str) -> str:
+    """The text of a plain-text file as a browser shows it (wrapped in <pre>, or as the body text)."""
+    if not looks_like_html(html):
+        return html
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    if soup.find(["script", "form", "iframe"]) and not soup.find("pre"):
+        return html  # a real web page (a bot check), not a text file: left as HTML so it counts as unreadable
+    pre = soup.find("pre")
+    return (pre or soup.body or soup).get_text()
 
 
 class FakeFetcher:
