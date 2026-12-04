@@ -234,7 +234,7 @@ Most sites are a list of cards that each link to one car. For those, subclass `C
 
 ## Capture cars while you browse (Chrome extension)
 
-Autotrader's robots.txt blocks automated access to its search and listing pages, so the scheduled `run` can't be used there. The extension in `browser-extension/` covers it instead: as you browse Autotrader (or PistonHeads) yourself, it reads the results pages you scroll and the adverts you open, and sends them to the tracker on your computer. Those cars get the same price history, alerts and dashboard as any other.
+Autotrader's robots.txt blocks automated access to its search and listing pages, so the scheduled `run` can't be used there. The extension in `browser-extension/` covers it instead: as you browse Autotrader (or PistonHeads, or Collecting Cars) yourself, it reads the results pages you scroll and the adverts you open, and sends them to the tracker on your computer. Those cars get the same price history, alerts and dashboard as any other.
 
 It never opens, reloads, scrolls, paginates or fetches an Autotrader page. It only reads pages you've loaded, and it only sends data to `127.0.0.1`. A test (`tests/test_capture.py`) checks the extension's code for this.
 
@@ -249,16 +249,20 @@ After a `git pull` that changes the extension, press the reload arrow on its car
 
 ### Use it
 
+The extension sends cars to a small server on your computer. On a Mac, have it start at login and keep running:
+
 ```bash
 cd ~/autotrader-scrapper
-source venv/bin/activate            # if you use one
-python -m tracker capture           # leave this running while you browse
+scripts/macos/capture-agent.sh install     # once; "status" checks it, "uninstall" removes it
 ```
+
+Or run it by hand while you browse: `python -m tracker capture`.
 
 Then browse Autotrader as usual. On a results page, cars are recorded as they appear while you scroll. On an advert, its price, mileage, year, service history, write-off category, owners and seller are recorded. The extension's badge shows how many cars the last page gave. Click the icon to see whether it's connected and what it's captured, or to pause it.
 
 What's stored:
 
+- Only your tracked cars (the DB9, the 335i and the Alpina B3/D3, or whatever `[[cars]]` sets). Each car on a page is sorted by its title, with the same rules the dashboard uses, and the popup says what it found, e.g. "4 car(s) recorded (2 BMW 335i (F30), 2 Alpina B3/D3), 4 new. 3 other car(s) skipped". So browsing a general "BMW 3 Series" search is fine: the 320ds aren't kept. A car that's already in the database (a watched car, or one a search found) is always updated. To keep every car, add `[capture]` with `keep_other = true` to `tracker.toml`.
 - Each car is a listing like any other (`source = 'browser'` on its observations). An observation is only added when the price or mileage changes, so revisiting a page doesn't add noise.
 - If you open an advert that says it's no longer available, the car is marked **probably sold**.
 - Browser captures never mark a car as missing, because you won't have looked at every page.

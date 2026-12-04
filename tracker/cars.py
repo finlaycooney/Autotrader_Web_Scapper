@@ -172,10 +172,10 @@ def by_name(cars: list[Car], name: str | None) -> Car | None:
     return None
 
 
-def classify(cars: list[Car], texts: Iterable, year=None) -> str:
+def classify(cars: list[Car], texts: Iterable, year=None, engine_cc=None) -> str:
     """The first car whose rules an advert passes, or 'Other'."""
     texts = list(texts)
     for c in cars:
-        if c.accepts(texts, year):
+        if c.accepts(texts, year, engine_cc=engine_cc):
             return c.name
     return OTHER

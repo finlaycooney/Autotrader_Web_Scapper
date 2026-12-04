@@ -1,7 +1,8 @@
 // The sites this extension reads. Shared by content.js and popup.js.
 //
 // To add a site:
-//   1. Add an entry below (hosts, pageKind, listingLink).
+//   1. Add an entry below (hosts, pageKind, listingLink, and optionally keepScriptsWith: scripts holding this text
+//      are kept in the copy sent to the tracker, for sites whose cars' details are in embedded JSON).
 //   2. Add its URL pattern to "content_scripts" > "matches" in manifest.json.
 //   3. Make sure the tracker has an adapter for it in tracker/sites/ (it does the parsing).
 // Only add a site you are happy to browse by hand: the extension reads pages you open, nothing more.
@@ -33,6 +34,21 @@ const SITES = [
       return null;
     },
     listingLink: 'a[href*="/buy/listing/"]',
+  },
+  {
+    // Collecting Cars blocks the scheduled run after one page (a Cloudflare check), but not you browsing.
+    id: "collectingcars",
+    name: "Collecting Cars",
+    hosts: ["collectingcars.com"],
+    pageKind(url) {
+      const path = new URL(url).pathname;
+      if (/^\/for-sale\/[a-z0-9-]+/.test(path)) return "listing";
+      if (path === "/buy" || path === "/sold" || path.startsWith("/buy/") || path.startsWith("/sold/")) return "search";
+      return null;
+    },
+    listingLink: 'a[href*="/for-sale/"]',
+    // The page's scripts carry each lot's mileage, year and end date as JSON; keep the ones that do.
+    keepScriptsWith: '"objectID"',
   },
 ];
 

@@ -62,6 +62,11 @@ name = "firefox"           # or "chrome"
 headless = true
 binary = ""                # path to the browser, if it isn't in the usual place
 
+# The Chrome extension (python -m tracker capture). Cars that aren't one of the tracked cars are skipped,
+# unless they're already in the database. Set keep_other = true to store every car on the pages you open.
+[capture]
+keep_other = false
+
 [tracking]
 missing_after_runs = 2     # complete runs in a row without seeing a car before it's marked missing
 delisted_after_days = 7    # days missing before it's treated as probably sold

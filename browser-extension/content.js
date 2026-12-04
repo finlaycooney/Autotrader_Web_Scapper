@@ -18,7 +18,11 @@
 
   function snapshot() {
     const clone = document.documentElement.cloneNode(true);
-    clone.querySelectorAll(STRIP).forEach((el) => el.remove());
+    clone.querySelectorAll(STRIP).forEach((el) => {
+      // Scripts are never run by the tracker; some sites' embedded JSON (keepScriptsWith) is read as data.
+      const keep = el.tagName === "SCRIPT" && site.keepScriptsWith && el.textContent.includes(site.keepScriptsWith);
+      if (!keep) el.remove();
+    });
     clone.querySelectorAll("img").forEach((img) => {
       img.removeAttribute("srcset");
       img.removeAttribute("sizes");

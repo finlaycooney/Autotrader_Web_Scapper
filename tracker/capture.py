@@ -21,6 +21,7 @@ from pathlib import Path
 import auto_trader as at
 
 from . import alerts, db
+from . import cars as carmod
 from .config import Config
 from .runner import Tracker
 from .sites import ADAPTERS, CarRecord, adapter_for_url, page_kind
@@ -45,6 +46,8 @@ class Outcome:
     new: int = 0
     price_changes: int = 0
     skipped_older: int = 0
+    skipped_other: int = 0                                # cars that aren't one of the tracked cars, not stored
+    by_car: dict[str, int] = field(default_factory=dict)  # tracked car name -> cars stored from this page
     message: str = ""
     errors: list[str] = field(default_factory=list)
 
@@ -114,8 +117,10 @@ class Ingestor:
         run["seen"] += out.cars
         run["new"] += out.new
         db.finish_run(self.conn, run["id"], listings_seen=run["seen"], new_listings=run["new"], exit_code=0)
-        for k in ("cars", "new", "price_changes", "skipped_older"):
+        for k in ("cars", "new", "price_changes", "skipped_older", "skipped_other"):
             setattr(self.total, k, getattr(self.total, k) + getattr(out, k))
+        for name, n in out.by_car.items():
+            self.total.by_car[name] = self.total.by_car.get(name, 0) + n
         if self.send_alerts:
             try:
                 alerts.send(self.conn, self.cfg.alerts)
@@ -131,7 +136,7 @@ class Ingestor:
         out = Outcome(ok=True, site=site, kind="search")
         for rec in records:
             self._record(tracker, rec, seen_at, out)
-        out.message = f"{out.cars} car(s) read, {out.new} new."
+        out.message = search_message(out)
         return out
 
     def _listing(self, tracker, site, adapter, url, html, seen_at) -> Outcome:
@@ -156,7 +161,11 @@ class Ingestor:
         rec = CarRecord(site=site, site_listing_id=lid, url=url.split("?")[0].split("#")[0], price_gbp=page.price_gbp,
                         **fields)
         self._record(tracker, rec, seen_at, out)
-        out.message = "New car recorded." if out.new else "Car updated."
+        if out.skipped_other:
+            out.message = "Not one of your tracked cars, so not recorded."
+        else:
+            car = next(iter(out.by_car), "car")
+            out.message = f"New {car} recorded." if out.new else f"{car} updated."
         return out
 
     def _record(self, tracker: Tracker, rec: CarRecord, seen_at: str, out: Outcome) -> None:
@@ -167,9 +176,15 @@ class Ingestor:
         if row is not None and row["last_seen"] and row["last_seen"] > seen_at:
             out.skipped_older += 1  # an imported capture older than what we already know
             return
+        car = carmod.classify(self.cfg.cars, [rec.title, rec.subtitle, rec.make, rec.model], rec.year,
+                              engine_cc=rec.raw.get("engine_cc"))
+        if car == carmod.OTHER and row is None and not self.cfg.capture.get("keep_other"):
+            out.skipped_other += 1  # e.g. a 330d on a BMW results page: not a tracked car, and not stored before
+            return
         _, is_new = tracker.record(rec, self.runs[rec.site]["id"], None, source=SOURCE, seen_at=seen_at)
         out.cars += 1
         out.new += is_new
+        out.by_car[car] = out.by_car.get(car, 0) + 1
         if row is not None and rec.price_gbp is not None and row["last_price"] not in (None, rec.price_gbp):
             out.price_changes += 1
 
@@ -180,6 +195,17 @@ class Ingestor:
         path = folder / f"capture-{site}-{kind}-{stamp}.html"
         path.write_text(html, encoding="utf-8")
         return path
+
+
+def search_message(out: Outcome) -> str:
+    """'3 car(s) recorded (2 BMW 335i (F30), 1 Alpina B3/D3), 1 new. 12 other cars skipped.'"""
+    if not out.cars and not out.skipped_other:
+        return "No cars found on this page yet."
+    parts = ", ".join(f"{n} {name}" for name, n in sorted(out.by_car.items(), key=lambda kv: -kv[1]))
+    msg = f"{out.cars} car(s) recorded" + (f" ({parts})" if parts else "") + f", {out.new} new."
+    if out.skipped_other:
+        msg += f" {out.skipped_other} other car(s) skipped (not tracked)."
+    return msg
 
 
 # ---------------------------------------------------------------------- file import
@@ -203,7 +229,8 @@ def import_file(conn, cfg: Config, path: Path, **kwargs) -> Outcome:
     t = ing.total
     t.ok = not t.errors
     t.message = f"{t.cars} car sighting(s), {t.new} new, {t.price_changes} price change(s)" + (
-        f", {t.skipped_older} older than what's stored" if t.skipped_older else "")
+        f", {t.skipped_older} older than what's stored" if t.skipped_older else "") + (
+        f", {t.skipped_other} not tracked cars skipped" if t.skipped_other else "")
     return t
 
 
