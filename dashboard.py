@@ -370,14 +370,26 @@ def market_history(df: pd.DataFrame, obs: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+EVERY_SEARCH = "__every__"
+
+
 def page_market():
     searches, labels = search_options()
-    if not searches:
+    everything = listings()
+    car = chosen_car()
+    if everything.empty and not searches:
         st.info("No saved searches have run yet. Add one to tracker.toml and run `python -m tracker run`.")
         return
-    name = st.selectbox("Search", searches, format_func=lambda n: labels.get(n, n))
-    st.header(f"Market: {name}")
-    df = listings("WHERE l.id IN (SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?)", (name,))
+    # The first choice is every advert of the picked car, whatever found it: any search, alert emails or the
+    # browser extension. Then each saved search on its own.
+    n_all = int((everything["status"] == "active").sum()) if not everything.empty else 0
+    labels = {**labels, EVERY_SEARCH: f"All {'cars' if car == ALL_CARS else car} adverts ({n_all} for sale)"}
+    name = st.selectbox("Search", [EVERY_SEARCH] + searches, format_func=lambda n: labels.get(n, n), key="market_search")
+    st.header("Market: " + ("all " + ("cars" if car == ALL_CARS else car) if name == EVERY_SEARCH else name))
+    if name == EVERY_SEARCH:
+        df = everything
+    else:
+        df = listings("WHERE l.id IN (SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?)", (name,))
     if df.empty:
         st.info("No cars recorded for this search yet.")
         return
@@ -388,10 +400,7 @@ def page_market():
     m[2].metric("Median days listed", int(active["days_listed"].median()) if not active.empty else "–")
     m[3].metric("Probably sold", int((df["status"] == "delisted").sum()))
 
-    obs = q("SELECT o.listing_id, o.seen_at, o.price_gbp FROM observations o WHERE o.listing_id IN "
-            "(SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?)", (name,))
-    if not obs.empty:
-        obs["seen_at"] = ts(obs["seen_at"])
+    obs = observations_for(df["id"].astype(int).tolist())
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Price against mileage, cars for sale now**")
@@ -428,8 +437,9 @@ def page_market():
     st.markdown("**Cars**")
     show_sold = st.toggle("Include cars that have gone", value=False)
     table = df if show_sold else active
-    view = table[["name", "subtitle", "last_price", "change", "last_mileage", "days_listed", "seller_type",
+    view = table[["name", "subtitle", "last_price", "change", "last_mileage", "days_listed", "site", "seller_type",
                   "seller_location", "status", "watched", "url"]].copy()
+    view["site"] = view["site"].map(charts.site_name)
     view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
     view["watched"] = view["watched"].astype(bool)
     st.dataframe(
@@ -438,7 +448,7 @@ def page_market():
             "name": "Car", "subtitle": "Variant", "last_price": st.column_config.NumberColumn("Price (£)", format="localized"),
             "change": st.column_config.NumberColumn("Change since first seen (£)", format="localized"),
             "last_mileage": st.column_config.NumberColumn("Mileage", format="localized"), "days_listed": "Days listed",
-            "seller_type": "Seller", "seller_location": "Town", "status": "Status", "watched": "Watched",
+            "site": "Site", "seller_type": "Seller", "seller_location": "Town", "status": "Status", "watched": "Watched",
             "url": st.column_config.LinkColumn("Advert", display_text="Open"),
         },
     )

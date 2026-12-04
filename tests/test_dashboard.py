@@ -83,5 +83,6 @@ def test_fresh_database_opens_on_market_with_the_search_that_has_cars(tmp_path, 
     app.run()
     assert not app.exception, [e.value for e in app.exception]
     assert app.session_state["page"] == "Market"
-    assert app.selectbox[0].value == "pistonheads-db9"
+    assert app.main.selectbox[0].value == "__every__"
+    assert app.main.selectbox[0].options[1].startswith("pistonheads-db9")
     assert any(m.value == "2" for m in app.metric if m.label == "For sale now")

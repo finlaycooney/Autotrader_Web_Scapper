@@ -184,7 +184,8 @@ def test_dashboard_car_picker(mixed_db, monkeypatch, car, expect_search):
         assert not app.exception, (page, [e.value for e in app.exception])
         if page == "Market":
             assert app.sidebar.selectbox[0].value == car
-            assert app.main.selectbox[0].value == expect_search
+            assert app.main.selectbox[0].value == "__every__"  # all of this car's adverts first
+            assert app.main.selectbox[0].options[1].startswith(expect_search)
             assert any(m.value == "1" for m in app.metric if m.label == "For sale now")
 
 
