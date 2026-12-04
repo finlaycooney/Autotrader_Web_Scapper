@@ -17,16 +17,17 @@ CARS = cars.DEFAULT_CARS
 
 
 @pytest.mark.parametrize("title, year, car, version", [
-    ("BMW 3 Series 3.0 335i M Sport Saloon 4dr Petrol Auto", 2013, "BMW 335i (F30)", "M Sport"),
-    ("BMW 3 Series 335i Luxury", 2012, "BMW 335i (F30)", "Sport / Luxury / SE"),
+    ("BMW 3 Series 3.0 335i M Sport Saloon 4dr Petrol Auto", 2013, "BMW 335i (F30)", "M Sport Saloon"),
+    ("BMW 3 Series 335i Luxury", 2012, "BMW 335i (F30)", "Saloon"),
     ("BMW 3 Series 3.0 335d M Sport Saloon xDrive", 2017, cars.OTHER, None),   # diesel
     ("BMW 3 Series 335i M Sport Coupe", 2012, cars.OTHER, None),              # E92
     ("BMW 3 Series 3.0 335i M Sport DCT Euro 5 2dr", 2012, cars.OTHER, None),  # E92, as Autotrader writes it
     ("BMW 3 Series 3.0 335i ActiveHybrid 3 Luxury Auto Euro 5 (s/s) 4dr", 2012, cars.OTHER, None),
-    ("BMW 3 Series 3.0 335i M Sport Auto Euro 6 (s/s) 4dr", 2014, "BMW 335i (F30)", "M Sport"),
-    ("BMW 3 Series 335i M Sport Touring", 2014, cars.OTHER, None),
+    ("BMW 3 Series 3.0 335i M Sport Auto Euro 6 (s/s) 4dr", 2014, "BMW 335i (F30)", "M Sport Saloon"),
+    ("BMW 3 Series 335i M Sport Touring", 2014, "BMW 335i (F30)", "M Sport Touring"),
+    ("BMW 3 Series 335i Touring SE", 2010, cars.OTHER, None),                 # E91, too early
     ("BMW 3 Series 335i SE", 2010, cars.OTHER, None),                         # E90, too early
-    ("BMW 3 Series 335i Gran Turismo", 2014, cars.OTHER, None),
+    ("BMW 3 Series 335i Luxury Gran Turismo", 2014, "BMW 335i (F30)", "GT"),
     ("BMW ALPINA B3 BITURBO AUTO", 2016, "Alpina B3/D3", "B3 F30"),
     ("2014 Alpina D3 BiTurbo F30 Touring", 2014, "Alpina B3/D3", "D3 F30"),
     ("Alpina B3 S Biturbo Coupe E92", 2011, "Alpina B3/D3", "B3 E90"),
@@ -260,7 +261,7 @@ def test_pistonheads_pages_after_the_first_come_from_view_more_api(tmp_path):
     assert result.exit_code == 0 and fetcher.loads == 3
     assert "variables=" in fetcher.requested[1] and "offset%22%3A16" in fetcher.requested[1]
     rows = conn.execute("SELECT site_listing_id, title, subtitle, seller_location FROM listings ORDER BY site_listing_id").fetchall()
-    assert [r[0] for r in rows] == ["201", "21307752", "301"]
+    assert [r[0] for r in rows] == ["201", "203", "21307752", "301"]  # 203 is a Touring
     assert tuple(rows[0])[2:] == ("3.0 Petrol Saloon Auto", "Ilford")
 
 

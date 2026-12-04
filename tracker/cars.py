@@ -108,22 +108,25 @@ DEFAULT_CARS = [
         bodies={"Volante": OPEN_TOP},
         default_body="Coupe",
     ),
-    # F30 335i: the 3 Series saloon with the N55 straight six, sold in the UK from 2012 until the 340i took over in
-    # late 2015 (a few were first registered in 2016). The E90/E92/E93 335i overlaps 2012-2013, so coupes and
-    # convertibles are ruled out (the F30-era 2-door is the 435i), along with Tourings, GTs, diesels and Alpinas.
+    # F30-era 335i: the 3 Series saloon (F30), Touring (F31) and Gran Turismo (F34) with the N55 straight six, sold
+    # in the UK from 2012 until the 340i took over in late 2015 (a few first registered in 2016). Fin added the
+    # Touring and GT on 2026-12-04. The E90/E92/E93 335i overlaps 2012-2013, so coupes and convertibles are ruled
+    # out (the F30-era 2-door is the 435i), along with diesels and Alpinas. The E91 Touring is ruled out by name
+    # where the title says so; otherwise only by year (it ended in 2012).
     Car(
         name="BMW 335i (F30)",
         match=["335i", r"\b335\b(?!\s*d)"],
         # Autotrader often says "2dr" rather than coupe/convertible (E92/E93); ActiveHybrid 3 is a different model.
-        exclude=["335d", "touring", "estate", "coupe", "convertible", "cabrio", "gran turismo", r"\bgt\b",
+        exclude=["335d", "coupe", "convertible", "cabrio",
                  r"\b2\s?dr\b", r"\b2[\s-]door\b", "activehybrid", "active hybrid", "hybrid",
-                 "alpina", r"\be9[0-3]\b", r"\bf3[1-4]\b", r"\bg2[01]\b", "diesel",
+                 "alpina", r"\be9[0-3]\b", r"\bf3[236]\b", r"\bg2[01]\b", "diesel",
                  r"\b(?:3[1-4][0-9]|m?1[2-4]0)(?!5)[id]\b(?<!335i)"],  # other models: 340i, 330i, 320d, M140i...
         year_from=2012,
         year_to=2016,
         engine_cc=[2975, 2985],  # the 335i's N55 is 2979 cc; the 340i's B58 is 2998 cc (one seller put 2990)
-        bodies={"M Sport": r"\bm\s?sport\b"},
-        default_body="Sport / Luxury / SE",
+        variants={"M Sport": r"\bm\s?sport\b"},
+        bodies={"Touring": r"\b(touring|estate|f31)\b", "GT": r"\b(gran\s?turismo|gt|f34)\b"},
+        default_body="Saloon",
     ),
     # Alpina B3 and D3, every generation up to the F30/F31 (Fin, 2026-12-04: the older ones too, not the newer G20).
     # E36 B3 (1993-99), E46 B3/B3 S and D3 (1999-2006), E90-E93 B3 Biturbo/B3 S/GT3 and D3 (2005-2012), F30/F31
