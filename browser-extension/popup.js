@@ -21,7 +21,8 @@ async function render() {
     conn.textContent = `Connected to the tracker (${st.endpoint}).`;
     conn.className = "status ok";
   } else {
-    conn.innerHTML = "Tracker not running. In <code>~/autotrader-scrapper</code> run <code>python -m tracker capture</code>.";
+    conn.innerHTML = "Tracker not running. Pages are saved until it is. In <code>~/autotrader-scrapper</code> run " +
+      "<code>scripts/macos/capture-agent.sh install</code> (starts it at login) or <code>python -m tracker capture</code>.";
     conn.className = "status bad";
   }
 

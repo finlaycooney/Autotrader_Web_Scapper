@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Car Price Tracker capture",
-  "version": "0.1.0",
-  "description": "Sends cars on the car-sale pages you open (Autotrader, PistonHeads) to your local price tracker. It never opens, loads or fetches pages itself.",
+  "version": "0.2.1",
+  "description": "Sends cars on the car-sale pages you open (Autotrader, PistonHeads, Collecting Cars) to your local price tracker. It never opens, loads or fetches pages itself.",
   "permissions": [
     "storage",
     "alarms",
@@ -20,7 +20,9 @@
       "matches": [
         "https://www.autotrader.co.uk/*",
         "https://autotrader.co.uk/*",
-        "https://www.pistonheads.com/*"
+        "https://www.pistonheads.com/*",
+        "https://collectingcars.com/*",
+        "https://www.collectingcars.com/*"
       ],
       "js": [
         "sites.js",

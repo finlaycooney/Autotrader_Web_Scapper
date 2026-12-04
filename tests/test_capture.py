@@ -256,7 +256,7 @@ def test_pistonheads_pages_need_no_capture_code(ing):
     """Any registered adapter works for capture: PistonHeads came from another branch with no capture changes."""
     fx = Path(__file__).parent / "fixtures" / "sites"
     out = ing.ingest(cap("https://www.pistonheads.com/buy/search?make=aston-martin", (fx / "pistonheads_results.html").read_text()))
-    assert out.ok and out.kind == "search" and out.cars == 3
+    assert out.ok and out.kind == "search" and out.cars == 2 and out.skipped_other == 1  # the Vantage isn't tracked
     out = ing.ingest(cap("https://www.pistonheads.com/buy/listing/12345678", (fx / "pistonheads_listing.html").read_text()))
     assert out.ok and out.kind == "listing"
 
@@ -268,3 +268,77 @@ def test_extension_sites_match_the_manifest():
     for group in hosts:
         for host in re.findall(r'"([^"]+)"', group):
             assert host in matches, host
+
+
+def bmw_card(lid, title, subtitle, price, year):
+    return card(lid, title, price, year, 60000).replace("5.9 V12 Touchtronic", subtitle)
+
+
+BMW_PAGE = results([
+    bmw_card("2001", "BMW 3 Series", "3.0 335i M Sport Saloon 4dr Petrol Auto Euro 6 (s/s) (306 ps)", 14995, 2014),
+    bmw_card("2002", "BMW 3 Series", "3.0 335i Sport Saloon 4dr Petrol Auto", 11500, 2012),
+    bmw_card("2003", "BMW 3 Series", "2.0 320d M Sport Saloon 4dr Diesel Auto", 9995, 2015),
+    bmw_card("2004", "BMW 3 Series", "3.0 335i M Sport Touring 5dr Petrol Auto", 13995, 2014),
+    bmw_card("2005", "Alpina B3", "3.0 Bi-Turbo Saloon 4dr Petrol Switch-Tronic", 32995, 2015),
+    bmw_card("2006", "Alpina D3", "2.0 Bi-Turbo Touring 5dr Diesel Switch-Tronic", 18995, 2014),
+    bmw_card("2007", "Alpina B3", "3.0 Bi-Turbo Touring 5dr Petrol Switch-Tronic 4WD", 49995, 2021),  # G21
+])
+BMW_URL = BASE + "/car-search?make=BMW&model=3%20Series"
+
+
+def test_captures_are_sorted_to_tracked_cars_and_others_skipped(ing):
+    out = ing.ingest(cap(BMW_URL, BMW_PAGE))
+    assert out.ok and out.cars == 4 and out.skipped_other == 3
+    assert out.by_car == {"BMW 335i (F30)": 2, "Alpina B3/D3": 2}
+    assert out.message == ("4 car(s) recorded (2 BMW 335i (F30), 2 Alpina B3/D3), 4 new. "
+                           "3 other car(s) skipped (not tracked).")
+    ids = [r[0] for r in ing.conn.execute("SELECT site_listing_id FROM listings ORDER BY 1")]
+    assert ids == ["2001", "2002", "2005", "2006"]
+    assert ing.total.by_car == out.by_car and ing.total.skipped_other == 3
+
+
+def test_keep_other_stores_every_car(tmp_path):
+    cfg = make_cfg(tmp_path, capture={"keep_other": True})
+    ing = capture.Ingestor(db.connect(cfg.database), cfg, debug_dir=tmp_path / "debug", send_alerts=False)
+    out = ing.ingest(cap(BMW_URL, BMW_PAGE))
+    assert out.cars == 7 and out.skipped_other == 0 and out.by_car["Other"] == 3
+
+
+def test_untracked_car_already_stored_is_still_updated(ing):
+    """A car that's already in the database (a watched car, or one a search with its own model filter found) is kept
+    up to date even when its title doesn't say which tracked car it is."""
+    page = results([bmw_card("3001", "BMW 3 Series", "3.0 M Sport Saloon 4dr Petrol Auto", 15995, 2014)])
+    assert ing.ingest(cap(BMW_URL, page)).skipped_other == 1
+    ing.conn.execute("INSERT INTO listings (site, site_listing_id, url, first_seen, last_seen, last_price, status) "
+                     "VALUES ('autotrader', '3001', 'u', '2026-12-01', '2026-12-01', 15995, 'active')")
+    out = ing.ingest(cap(BMW_URL, page.replace("15,995", "14,995")))
+    assert out.cars == 1 and out.price_changes == 1 and out.by_car == {"Other": 1}
+
+
+def test_listing_message_names_the_car(ing):
+    out = ing.ingest(cap(BASE + "/car-details/202611010000009", LISTING_HTML))
+    assert out.message == "New Aston Martin DB9 recorded."
+    other = LISTING_HTML.replace("Aston Martin DB9", "Aston Martin Vantage").replace('"DB9"', '"Vantage"')
+    out = ing.ingest(cap(BASE + "/car-details/202611010000077", other))
+    assert out.cars == 0 and out.message == "Not one of your tracked cars, so not recorded."
+
+
+def test_collecting_cars_capture(ing):
+    fx = Path(__file__).parent / "fixtures" / "sites"
+    out = ing.ingest(cap("https://collectingcars.com/buy?query=db9", (fx / "collectingcars_live.html").read_text()))
+    assert out.ok and out.kind == "search" and out.cars >= 1 and set(out.by_car) == {"Aston Martin DB9"}
+    name, adapter = adapter_for_url("https://collectingcars.com/for-sale/2007-aston-martin-db9-17")
+    assert name == "collectingcars" and page_kind(adapter, "https://collectingcars.com/for-sale/2007-aston-martin-db9-17") == "listing"
+
+
+def test_extension_keeps_only_marked_scripts():
+    content = (EXT / "content.js").read_text()
+    assert "site.keepScriptsWith && el.textContent.includes(site.keepScriptsWith)" in content
+    assert "keepScriptsWith: '\"objectID\"'" in (EXT / "sites.js").read_text()
+
+
+def test_extension_waits_for_new_results_after_in_page_navigation():
+    """Autotrader changes the address before swapping in the new results; the old cards mustn't be sent as the new page."""
+    content = (EXT / "content.js").read_text()
+    assert "if (staleLinks !== null && links === staleLinks) return null;" in content
+    assert "staleLinks = sentLinks;" in content and "sentLinks = links;" in content

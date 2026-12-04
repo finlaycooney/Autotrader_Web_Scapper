@@ -17,6 +17,11 @@ from .sites.base import TERMS_STATUSES
 DEFAULT_PATH = Path("tracker.toml")
 
 
+# Browser capture (the Chrome extension). keep_other = false skips cars that aren't one of the tracked cars,
+# unless they're already in the database (a watched car, or one a search found).
+CAPTURE_DEFAULTS = {"keep_other": False}
+
+
 class ConfigError(ValueError):
     pass
 
@@ -33,6 +38,7 @@ class Config:
     path: Path | None = None
     email: dict = field(default_factory=lambda: dict(EMAIL_DEFAULTS))
     cars: list = field(default_factory=lambda: list(carmod.DEFAULT_CARS))
+    capture: dict = field(default_factory=lambda: dict(CAPTURE_DEFAULTS))
 
     def car(self, name: str | None):
         return carmod.by_name(self.cars, name)
@@ -152,4 +158,5 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         path=path,
         email=email,
         cars=cars,
+        capture={**CAPTURE_DEFAULTS, **(data.get("capture") or {})},
     )

@@ -13,12 +13,21 @@
 
   let lastUrl = null;
   let lastSignature = null;
+  // The adverts last sent from a results page. Sites that change page without reloading (Autotrader) update the
+  // address before the new results arrive, so after the address changes, a page showing exactly these adverts
+  // still holds the previous search's cars and isn't sent.
+  let sentLinks = null;
+  let staleLinks = null;
   let pageStartedAt = Date.now();
   let timer = null;
 
   function snapshot() {
     const clone = document.documentElement.cloneNode(true);
-    clone.querySelectorAll(STRIP).forEach((el) => el.remove());
+    clone.querySelectorAll(STRIP).forEach((el) => {
+      // Scripts are never run by the tracker; some sites' embedded JSON (keepScriptsWith) is read as data.
+      const keep = el.tagName === "SCRIPT" && site.keepScriptsWith && el.textContent.includes(site.keepScriptsWith);
+      if (!keep) el.remove();
+    });
     clone.querySelectorAll("img").forEach((img) => {
       img.removeAttribute("srcset");
       img.removeAttribute("sizes");
@@ -28,14 +37,18 @@
 
   function listingLinks() {
     const ids = new Set();
-    document.querySelectorAll(site.listingLink).forEach((a) => ids.add(a.href.split("?")[0]));
-    return ids.size;
+    document.querySelectorAll(site.listingLink).forEach((a) => ids.add(a.href.split("?")[0].split("#")[0]));
+    return [...ids].sort().join(" ");
   }
 
   function signature(kind) {
     if (kind === "search") {
-      const n = listingLinks();
-      return n ? `search:${n}` : null; // nothing to send until cars have loaded
+      const links = listingLinks();
+      if (!links) return null; // nothing to send until cars have loaded
+      if (staleLinks !== null && links === staleLinks) return null; // still the previous page's cars
+      staleLinks = null;
+      sentLinks = links;
+      return `search:${links}`;
     }
     const h1 = document.querySelector("h1");
     const title = h1 ? h1.textContent.trim() : "";
@@ -59,6 +72,7 @@
     const url = location.href;
     if (url !== lastUrl) {
       // A new page, including in-page navigation on sites that don't reload.
+      staleLinks = sentLinks;
       lastUrl = url;
       lastSignature = null;
       pageStartedAt = Date.now();
