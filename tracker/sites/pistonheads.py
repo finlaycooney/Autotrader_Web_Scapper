@@ -11,6 +11,8 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
   name from MODEL_IDS. Without one the tracker reads every Aston Martin page and keeps the DB9s.
 - Results show 16 cars then "View more". Fin's live probe on 2026-11-29 read page 1 fine (19 cars, 46 pages
   for all Aston Martins); robots.txt allows ?page=2.
+- Alpina is make-id=2904 (14 cars on 2026-12-04): B3 is model-id=3287 (6-7 cars), D3 is 2908 (3 cars). BMW is
+  make-id=17 (about 17,000 cars, so a BMW search needs a model filter or a pasted URL).
 - Sponsored cards can be any model, so they're left out of model-filtered searches. The same car also
   appears as a normal card in its own model's search.
 """
@@ -24,9 +26,13 @@ from bs4 import Tag
 from .base import CarRecord
 from .generic import CardSite
 
-MAKE_IDS = {"aston martin": 14}  # from the site's own make filter; add others as you find them
+# From the "Search N cars" links on the site's make and model pages (/buy/bmw, /buy/alpina/b3, ...), 2026-12-04.
+# PistonHeads files Alpinas as their own make, not under BMW.
+MAKE_IDS = {"aston martin": 14, "bmw": 17, "alpina": 2904}
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
-MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162}
+# The BMW 335's model-id isn't linked from any page a text reader could see (listings head it "BMW 335", but
+# /buy/bmw/335 just shows every BMW), so that search takes a pasted `url` instead.
+MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908}
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)
 PHONE_RE = re.compile(r"^\+?[\d\s]{9,}$")

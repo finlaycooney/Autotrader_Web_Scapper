@@ -14,8 +14,11 @@ from typing import Callable
 import pandas as pd
 import plotly.graph_objects as go
 
+from . import cars as carmod
+
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"]  # same fixed order as the rest of the dashboard
 MUTED = "#9c9c9c"
+VERSION_COLORS = SERIES + ["#8e5bd6", "#d6457a"]  # versions of one car (e.g. Alpina B3/D3 by generation)
 GRID = "rgba(128,128,128,0.15)"
 # One hue, light to dark, for the model year: older cars lighter. Starts at step 250 so no point fades into the page.
 YEAR_SCALE = [[0, "#84b9f3"], [0.33, "#338ced"], [0.66, "#1b64be"], [1, "#0e3d7e"]]
@@ -48,14 +51,25 @@ def seller_kind(value) -> str:
     return value.strip().title()
 
 
-def prepare(listings: pd.DataFrame) -> pd.DataFrame:
+def version(row, cars: list | None = None) -> str:
+    """What tells this advert apart from others of the same car: 'Coupe'/'Volante' for a DB9, 'M Sport' for a 335i,
+    'B3 F30' or 'D3 E90' for an Alpina. Uses the advert's `car` column where there is one."""
+    texts = [row.get("title"), row.get("subtitle"), row.get("model"), row.get("make")]
+    car = carmod.by_name(cars or carmod.DEFAULT_CARS, row.get("car")) if isinstance(row.get("car"), str) else None
+    if car is None:
+        return body_style(*texts[:3])
+    year = row.get("year")
+    return car.split(texts, None if year is None or pd.isna(year) else int(year))
+
+
+def prepare(listings: pd.DataFrame, cars: list | None = None) -> pd.DataFrame:
     """Adds the columns the charts group and label by. `listings` is the dashboard's listings() frame."""
     df = listings.copy()
     if df.empty:
         for col in ("body", "seller", "site_label", "price", "mileage", "hover"):
             df[col] = pd.Series(dtype="object")
         return df
-    df["body"] = [body_style(t, s, m) for t, s, m in zip(df["title"], df["subtitle"], df["model"])]
+    df["body"] = [version(r, cars) for r in df.to_dict("records")]
     df["seller"] = df["seller_type"].map(seller_kind)
     df["site_label"] = df["site"].map(site_name)
     df["price"] = pd.to_numeric(df["last_price"], errors="coerce")
@@ -157,12 +171,14 @@ def price_vs_year(data: ChartData) -> go.Figure | None:
     if d.empty:
         return None
     fig = go.Figure()
-    for i, body in enumerate(["Coupe", "Volante"]):
+    # The DB9's Coupe/Volante keep their usual order; other cars' versions are sorted by name ('B3 E90', 'B3 F30', ...).
+    order = [b for b in ["Coupe", "Volante"] if b in set(d["body"])] + sorted(set(d["body"]) - {"Coupe", "Volante"})
+    n = len(order)
+    for i, body in enumerate(order):
         part = d[d["body"] == body]
-        if part.empty:
-            continue
-        color = SERIES[i]
-        offset = -0.15 if body == "Coupe" else 0.15  # side by side within a year, so the two never hide each other
+        color = VERSION_COLORS[i] if i < len(VERSION_COLORS) else MUTED
+        # side by side within a year, so versions never hide each other
+        offset = 0.0 if n == 1 else -0.3 + 0.6 * i / (n - 1)
         fig.add_trace(go.Scatter(
             x=part["year"] + offset, y=part["price"], mode="markers", name=body, legendgroup=body,
             text=part["hover"], customdata=part[["id"]].to_numpy(), marker=_marker(color), hovertemplate=HOVER,
@@ -395,7 +411,7 @@ class Chart:
 CHARTS: list[Chart] = [
     Chart("price_mileage", "Price against mileage", price_vs_mileage,
           "Each dot is an advert, darker for newer cars.", width="half"),
-    Chart("price_year", "Price by model year, Coupe and Volante", price_vs_year,
+    Chart("price_year", "Price by model year and version", price_vs_year,
           "Lines join the median for each year.", width="half"),
     Chart("dealer_private", "Dealer and private asking prices", dealer_vs_private,
           "Boxes show the middle half of prices and the median.", note=dealer_vs_private_summary),

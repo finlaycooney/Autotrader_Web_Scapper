@@ -1,0 +1,183 @@
+"""Telling the tracked cars apart: the 335i (F30), Alpina B3/D3 and DB9 rules, search filtering, and the dashboard."""
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tracker import cars, charts, config, db  # noqa: E402
+from tracker.fetcher import FakeFetcher  # noqa: E402
+from tracker.runner import run_site  # noqa: E402
+from tracker.sites import get_adapter  # noqa: E402
+
+CARS = cars.DEFAULT_CARS
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("BMW 3 Series 3.0 335i M Sport Saloon 4dr Petrol Auto", 2013, "BMW 335i (F30)", "M Sport"),
+    ("BMW 3 Series 335i Luxury", 2012, "BMW 335i (F30)", "Sport / Luxury / SE"),
+    ("BMW 3 Series 3.0 335d M Sport Saloon xDrive", 2017, cars.OTHER, None),   # diesel
+    ("BMW 3 Series 335i M Sport Coupe", 2012, cars.OTHER, None),              # E92
+    ("BMW 3 Series 335i M Sport Touring", 2014, cars.OTHER, None),
+    ("BMW 3 Series 335i SE", 2010, cars.OTHER, None),                         # E90, too early
+    ("BMW 3 Series 335i Gran Turismo", 2014, cars.OTHER, None),
+    ("BMW ALPINA B3 BITURBO AUTO", 2016, "Alpina B3/D3", "B3 F30"),
+    ("2014 Alpina D3 BiTurbo F30 Touring", 2014, "Alpina B3/D3", "D3 F30"),
+    ("Alpina B3 S Biturbo Coupe E92", 2011, "Alpina B3/D3", "B3 E90"),
+    ("Alpina D3 Bi-Turbo Touring", 2010, "Alpina B3/D3", "D3 E90"),
+    ("Alpina B3 3.3 Saloon", 2001, "Alpina B3/D3", "B3 E46"),
+    ("Alpina B3 3.2", 1997, "Alpina B3/D3", "B3 E36"),
+    ("Alpina B3 Touring G21", 2021, cars.OTHER, None),                        # newer generation
+    ("Alpina D3 S", 2021, cars.OTHER, None),
+    ("Alpina B4 Biturbo", 2016, cars.OTHER, None),                            # 4 Series
+    ("BMW 330d M Sport", 2014, cars.OTHER, None),
+    ("Aston Martin DB9 Volante", 2008, "Aston Martin DB9", "Volante"),
+    ("Aston Martin DB9", 2006, "Aston Martin DB9", "Coupe"),
+])
+def test_classify_and_version(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_whole_words_only():
+    c = cars.by_name(CARS, "BMW 335i (F30)")
+    assert not c.matches_text("BMW 1335i")
+    assert c.matches_text("BMW 335 i M Sport")
+
+
+def test_config_cars_override_add_and_validate():
+    cfg = config.from_dict({
+        "sites": {"pistonheads": {"terms": "allowed"}},
+        "cars": [{"name": "BMW 335i (F30)", "year_to": 2015}, {"name": "Porsche 911 (997)", "match": "911", "require": ["997"]}],
+        "searches": [{"name": "a", "site": "pistonheads", "url": "https://www.pistonheads.com/buy/search?make-id=17",
+                      "car": "bmw 335i (f30)"},
+                     {"name": "b", "site": "pistonheads", "car": "BMW 335i (F30)", "enabled": False}],
+    })
+    assert cfg.car("BMW 335i (F30)").year_to == 2015
+    assert cfg.car("BMW 335i (F30)").exclude  # the built-in fields it didn't set are kept
+    assert cfg.car("Porsche 911 (997)").match == ["911"]
+    assert [s["name"] for s in cfg.searches] == ["a"]  # enabled = false is left out of runs
+    with pytest.raises(config.ConfigError, match="isn't a known car"):
+        config.from_dict({"sites": {"pistonheads": {"terms": "allowed"}},
+                          "searches": [{"name": "x", "site": "pistonheads", "car": "Ford Escort"}]})
+    with pytest.raises(config.ConfigError, match="unknown field"):
+        config.from_dict({"cars": [{"name": "x", "colour": "red"}]})
+
+
+def test_example_config_has_the_new_cars():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    by_car = {}
+    for s in cfg.searches:
+        by_car.setdefault(s.get("car"), []).append(s["name"])
+    assert "pistonheads-alpina-b3" in by_car["Alpina B3/D3"]
+    assert "collectingcars-335i-sold" in by_car["BMW 335i (F30)"]
+    assert "pistonheads-335i" not in by_car["BMW 335i (F30)"]  # waits for its pasted URL
+    ph = get_adapter("pistonheads")
+    assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=2904&model-id=3287"
+    assert ph.search_url(cfg.search("pistonheads-alpina-d3"), 2, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=2904&model-id=2908&page=2"
+
+
+def lot(slug, title, bid):
+    return (f'<li><a href="/for-sale/{slug}"><h3>{title}</h3></a>'
+            f'<p>Current bid £{bid:,}</p><p>2 days</p><p>Surrey</p><p>12 Bids</p></li>')
+
+
+CC_URL = "https://collectingcars.com/buy?query=335i"
+CC_PAGE = "<html><body><ul>" + "".join([
+    lot("2014-bmw-335i-m-sport", "2014 BMW 335i M Sport - 41,000 Miles", 14000),
+    lot("2010-bmw-335i-coupe", "2010 BMW 335i Coupe - 70,000 Miles", 9000),
+    lot("2015-bmw-335d", "2015 BMW 335d xDrive M Sport - 60,000 Miles", 11000),
+]) + "</ul></body></html>"
+
+
+def test_search_keeps_only_its_cars_adverts(tmp_path):
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"collectingcars": {"terms": "allowed"}},
+        "searches": [{"name": "cc-335i", "site": "collectingcars", "query": "335i", "car": "BMW 335i (F30)"}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    run_site(conn, cfg, "collectingcars", cfg.searches, FakeFetcher({CC_URL: CC_PAGE}))
+    assert [r["site_listing_id"] for r in conn.execute("SELECT site_listing_id FROM listings")] == ["2014-bmw-335i-m-sport"]
+
+
+def test_match_title_false_trusts_the_sites_model_filter(tmp_path):
+    page = "<html><body><ul>" + lot("2014-alpina-1", "2014 Alpina", 21000) + lot("2021-alpina-2", "2021 Alpina", 50000) + \
+        "</ul></body></html>"
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"collectingcars": {"terms": "allowed"}},
+        "searches": [{"name": "cc-b3", "site": "collectingcars", "query": "alpina b3", "car": "Alpina B3/D3",
+                      "match_title": False}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    run_site(conn, cfg, "collectingcars", cfg.searches,
+             FakeFetcher({"https://collectingcars.com/buy?query=alpina+b3": page}))
+    # the title doesn't say B3, but the search does; the 2021 car is still too new
+    assert [r["site_listing_id"] for r in conn.execute("SELECT site_listing_id FROM listings")] == ["2014-alpina-1"]
+
+
+def test_chart_versions_use_the_car_column():
+    df = pd.DataFrame([
+        dict(id=1, vehicle_id=1, title="Alpina B3 Biturbo", subtitle=None, model="B3", make="Alpina", year=2015,
+             car="Alpina B3/D3", last_price=30000, last_mileage=50000, seller_type="Dealer", site="pistonheads",
+             name="2015 Alpina B3", seller_location="Leeds", status="active"),
+        dict(id=2, vehicle_id=2, title="Aston Martin DB9", subtitle="Volante", model="DB9", make="Aston Martin",
+             year=2008, car=None, last_price=35000, last_mileage=40000, seller_type="Dealer", site="pistonheads",
+             name="2008 Aston Martin DB9", seller_location="Bath", status="active"),
+    ])
+    out = charts.prepare(df, CARS)
+    assert list(out["body"]) == ["B3 F30", "Volante"]
+    assert charts.price_vs_year(charts.ChartData(out)) is not None
+
+
+@pytest.fixture
+def mixed_db(tmp_path):
+    """A database with a DB9 search, a 335i search and an Autotrader-email-style search holding both."""
+    pytest.importorskip("streamlit")
+    from tracker.sites.base import CarRecord
+    from tracker.runner import Tracker
+
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"collectingcars": {"terms": "allowed"}, "pistonheads": {"terms": "allowed"}},
+        "searches": [{"name": "cc-335i", "site": "collectingcars", "query": "335i", "car": "BMW 335i (F30)"}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    run_site(conn, cfg, "collectingcars", cfg.searches, FakeFetcher({CC_URL: CC_PAGE}))
+    t = Tracker(conn, cfg, "pistonheads", FakeFetcher({}), check_terms=False)
+    mixed = {"name": "emails", "site": "pistonheads"}
+    sid = db.sync_search(conn, mixed)
+    for i, (title, year, price) in enumerate([("Aston Martin DB9 Volante", 2008, 35000), ("Alpina D3 Biturbo Touring", 2015, 22000)]):
+        lid, _ = t.record(CarRecord("pistonheads", str(900 + i), title=title, year=year, price_gbp=price), None, mixed)
+        conn.execute("INSERT INTO listing_searches (listing_id, search_id) VALUES (?, ?)", (lid, sid))
+    conn.commit()
+    conn.close()
+    return cfg.database
+
+
+@pytest.mark.parametrize("car, expect_search", [("BMW 335i (F30)", "cc-335i"), ("Alpina B3/D3", "emails"),
+                                                ("Aston Martin DB9", "emails")])
+def test_dashboard_car_picker(mixed_db, monkeypatch, car, expect_search):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setattr(sys, "argv", ["dashboard.py", "--db", str(mixed_db)])
+    for page in ["Market", "Charts", "Car detail", "Watchlist"]:
+        app = AppTest.from_file(str(ROOT / "dashboard.py"), default_timeout=60)
+        app.session_state["page"] = page
+        app.session_state["car"] = car
+        app.run()
+        assert not app.exception, (page, [e.value for e in app.exception])
+        if page == "Market":
+            assert app.sidebar.selectbox[0].value == car
+            assert app.main.selectbox[0].value == expect_search
+            assert any(m.value == "1" for m in app.metric if m.label == "For sale now")

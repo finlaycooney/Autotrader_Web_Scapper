@@ -82,6 +82,7 @@ name = "aston-martin-db9"
 site = "autotrader"
 make = "Aston Martin"
 model = "DB9"
+car = "Aston Martin DB9"
 postcode = "W9 1HP"
 # year_from = 2008
 # price_to = 50000
@@ -106,6 +107,7 @@ name = "pistonheads-db9-volante"
 site = "pistonheads"
 make = "Aston Martin"
 model = "DB9"
+car = "Aston Martin DB9"
 model_id = "DB9 Volante"   # model-id=1162
 max_pages = 5
 details = false
@@ -122,6 +124,7 @@ alert_new = true
 name = "collectingcars-db9-sold"   # auction results: final prices, where shown without signing in
 site = "collectingcars"
 model = "DB9"
+car = "Aston Martin DB9"
 stage = "sold"
 max_pages = 3              # about 40 lots a page, newest first
 
@@ -146,6 +149,7 @@ alert_new = true
 name = "nicholasmee-db9"
 site = "nicholasmee"
 model = "DB9"
+car = "Aston Martin DB9"
 max_pages = 1
 alert_new = true
 
@@ -153,6 +157,7 @@ alert_new = true
 name = "mcgurk-db9"
 site = "mcgurk"
 model = "DB9"
+car = "Aston Martin DB9"
 max_pages = 1
 alert_new = true
 
@@ -160,6 +165,7 @@ alert_new = true
 name = "mcgurk-db9-sold"   # McGurk's recently-sold page shows sold prices
 site = "mcgurk"
 model = "DB9"
+car = "Aston Martin DB9"
 stock = "sold"
 max_pages = 3
 
@@ -167,6 +173,7 @@ max_pages = 3
 name = "chilternaston-db9"
 site = "chilternaston"
 model = "DB9"
+car = "Aston Martin DB9"
 max_pages = 1
 alert_new = true
 
@@ -174,8 +181,111 @@ alert_new = true
 name = "justastons-db9"
 site = "justastons"
 model = "DB9"
+car = "Aston Martin DB9"
 max_pages = 1
 alert_new = true
+
+# ---------------------------------------------------------------- BMW 335i (F30) and Alpina B3/D3
+# `car` ties a search to one of the tracked cars (see [[cars]] below): only adverts that pass that car's rules
+# (model years, words to keep and to drop) are recorded, and the dashboard's Car picker files them under it.
+# The Aston specialist dealers don't sell BMWs, Parkers shows only 12 cars per model page, and Car & Classic's
+# robots.txt is still behind a bot check, so these cars come from PistonHeads, Collecting Cars and Autotrader emails.
+
+# PistonHeads lists the 335i and 335d together as "BMW 335", but its model-id couldn't be found from the cloud.
+# On pistonheads.com/buy pick Make BMW, Model 335, copy the address, paste it as `url` and set enabled = true.
+[[searches]]
+name = "pistonheads-335i"
+site = "pistonheads"
+car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons; drops 335d, Touring, Coupe, Convertible, GT
+url = ""                   # e.g. "https://www.pistonheads.com/buy/search?make-id=17&model-id=NNNN"
+max_pages = 10
+alert_new = true
+enabled = false            # until the url is filled in: without it the search would read every BMW
+
+[[searches]]
+name = "pistonheads-alpina-b3"
+site = "pistonheads"
+make = "Alpina"            # make-id=2904
+model_id = "Alpina B3"     # model-id=3287
+car = "Alpina B3/D3"
+match_title = false        # PistonHeads cards can read just "2014 Alpina"; the model filter already picks B3s
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "pistonheads-alpina-d3"
+site = "pistonheads"
+make = "Alpina"
+model_id = "Alpina D3"     # model-id=2908
+car = "Alpina B3/D3"
+match_title = false
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "collectingcars-335i-live"
+site = "collectingcars"
+query = "335i"
+car = "BMW 335i (F30)"
+max_pages = 3
+alert_new = true
+
+[[searches]]
+name = "collectingcars-335i-sold"
+site = "collectingcars"
+query = "335i"
+stage = "sold"
+car = "BMW 335i (F30)"
+max_pages = 3
+
+[[searches]]
+name = "collectingcars-alpina-b3-live"
+site = "collectingcars"
+query = "alpina b3"
+car = "Alpina B3/D3"
+max_pages = 2
+alert_new = true
+
+[[searches]]
+name = "collectingcars-alpina-b3-sold"
+site = "collectingcars"
+query = "alpina b3"
+stage = "sold"
+car = "Alpina B3/D3"
+max_pages = 3
+
+[[searches]]
+name = "collectingcars-alpina-d3-live"
+site = "collectingcars"
+query = "alpina d3"
+car = "Alpina B3/D3"
+max_pages = 2
+alert_new = true
+
+[[searches]]
+name = "collectingcars-alpina-d3-sold"
+site = "collectingcars"
+query = "alpina d3"
+stage = "sold"
+car = "Alpina B3/D3"
+max_pages = 2
+
+# The tracked cars. These three are built in (tracker/cars.py); a [[cars]] entry with the same name changes
+# just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;
+# anything with regex characters is a regex.
+# [[cars]]
+# name = "BMW 335i (F30)"
+# year_to = 2015                       # leave out cars first registered in 2016
+#
+# [[cars]]
+# name = "Alpina B3/D3"
+# year_from = 2013                     # F30/F31 cars only
+#
+# [[cars]]
+# name = "Porsche 911 (997)"
+# match = ["911"]
+# require = ["997"]
+# exclude = ["turbo", "gt3"]
 
 # Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
 # [[watchlist]]

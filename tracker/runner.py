@@ -202,6 +202,9 @@ class Tracker:
                 seen_ids |= ids
                 if keep is not None:
                     records = [r for r in records if keep(r, search)]
+                car = self.cfg.car(search.get("car"))
+                if car is not None:
+                    records = [r for r in records if car_accepts(car, r, search)]
                 for rec in records:
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
                         self._fill_details(rec)
@@ -364,6 +367,13 @@ def _days_between(a: str | None, b: str | None) -> int:
     if not a or not b:
         return 0
     return max(0, (datetime.fromisoformat(b) - datetime.fromisoformat(a)).days)
+
+
+def car_accepts(car, rec: CarRecord, search: dict) -> bool:
+    """The search's car rules (years, words to keep and to drop). `match_title = false` on a search trusts the
+    site's own model filter, for sites whose card titles leave the model out (PistonHeads shows '2014 Alpina')."""
+    texts = [rec.title, rec.subtitle, rec.make, rec.model]
+    return car.accepts(texts, rec.year, check_match=search.get("match_title", True))
 
 
 def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:
