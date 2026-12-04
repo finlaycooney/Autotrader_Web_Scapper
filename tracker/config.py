@@ -10,6 +10,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
+from . import cars as carmod
 from .sites import ADAPTERS, SiteRules
 from .sites.base import TERMS_STATUSES
 
@@ -31,6 +32,10 @@ class Config:
     browser: dict
     path: Path | None = None
     email: dict = field(default_factory=lambda: dict(EMAIL_DEFAULTS))
+    cars: list = field(default_factory=lambda: list(carmod.DEFAULT_CARS))
+
+    def car(self, name: str | None):
+        return carmod.by_name(self.cars, name)
 
     def search(self, name: str) -> dict:
         for s in self.searches:
@@ -93,6 +98,11 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         known = SiteRules.__dataclass_fields__
         sites[name] = SiteRules(**{k: v for k, v in raw.items() if k in known})
 
+    try:
+        cars = carmod.load(data.get("cars"))
+    except (TypeError, ValueError) as e:
+        raise ConfigError(str(e)) from None
+
     searches = []
     names = set()
     for i, s in enumerate(data.get("searches") or []):
@@ -108,6 +118,11 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         s.setdefault("max_pages", 5)
         s.setdefault("details", False)
         s.setdefault("alert_new", False)
+        if s.get("car") and not carmod.by_name(cars, s["car"]):
+            raise ConfigError(f"Search '{s['name']}' names car '{s['car']}', which isn't a known car. "
+                              f"Known: {', '.join(c.name for c in cars)} (add others with [[cars]]).")
+        if s.get("enabled", True) is False:
+            continue  # kept in tracker.toml but not run, e.g. until its URL is filled in
         searches.append(s)
 
     watchlist = []
@@ -136,4 +151,5 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         browser={**BROWSER_DEFAULTS, **(data.get("browser") or {})},
         path=path,
         email=email,
+        cars=cars,
     )

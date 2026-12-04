@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from tracker import cars as carmod
 from tracker import charts
 from tracker import db as tdb
 from tracker.demo import DEMO_SEARCH
@@ -28,21 +30,23 @@ st.set_page_config(page_title="Car price tracker", page_icon="🚗", layout="wid
 
 # ------------------------------------------------------------------ data
 
-def db_path() -> Path:
+def settings() -> tuple[Path, list]:
+    """The database to show, and the tracked cars (from tracker.toml's [[cars]], or the built-in ones)."""
     p = argparse.ArgumentParser()
     p.add_argument("--db")
     p.add_argument("--config", default="tracker.toml")
     args, _ = p.parse_known_args(sys.argv[1:])
-    if args.db:
-        return Path(args.db)
+    cfg = None
     if Path(args.config).exists():
         from tracker import config
 
-        return config.load(args.config).database
-    return Path("data/cars.db")
+        cfg = config.load(args.config)
+    db = Path(args.db) if args.db else cfg.database if cfg else Path("data/cars.db")
+    return db, (cfg.cars if cfg else list(carmod.DEFAULT_CARS))
 
 
-DB = db_path()
+DB, CARS = settings()
+ALL_CARS = "All cars"
 
 
 def conn():
@@ -83,10 +87,50 @@ FROM listings l LEFT JOIN watchlist w ON w.vehicle_id = l.vehicle_id
 """
 
 
-def listings(where: str = "", params: tuple = ()) -> pd.DataFrame:
+def search_cars() -> dict[str, str]:
+    """Search name -> the car named in its config (`car = ...`), for searches that name one."""
+    out = {}
+    for _, r in q("SELECT name, config FROM searches").iterrows():
+        try:
+            car = json.loads(r["config"] or "{}").get("car")
+        except ValueError:
+            car = None
+        found = carmod.by_name(CARS, car)
+        if found:
+            out[r["name"]] = found.name
+    return out
+
+
+def car_of(df: pd.DataFrame) -> pd.Series:
+    """Which tracked car each advert is: its search's car if the search names one, otherwise read from its title."""
+    named = search_cars()
+    links = q("SELECT ls.listing_id, s.name FROM listing_searches ls JOIN searches s ON s.id = ls.search_id")
+    by_listing = {}
+    for lid, name in zip(links["listing_id"], links["name"]):
+        if name in named:
+            by_listing.setdefault(int(lid), named[name])
+    return pd.Series([
+        by_listing.get(int(r["id"])) or carmod.classify(CARS, [r["title"], r["subtitle"], r["make"], r["model"]], r["year"])
+        for _, r in df.iterrows()
+    ], index=df.index, dtype="object")
+
+
+def chosen_car() -> str:
+    return st.session_state.get("car", ALL_CARS)
+
+
+def listings(where: str = "", params: tuple = (), car: str | None = None) -> pd.DataFrame:
+    """Adverts with their car, kept to the car picked in the sidebar (or `car`, if given)."""
     df = q(LISTINGS_SQL + where, params)
     if df.empty:
+        df["car"] = pd.Series(dtype="object")
         return df
+    df["car"] = car_of(df)
+    car = car or chosen_car()
+    if car != ALL_CARS:
+        df = df[df["car"] == car].copy()
+        if df.empty:
+            return df
     df["first_seen_ts"] = ts(df["first_seen"])
     df["last_seen_ts"] = ts(df["last_seen"])
     end = df["last_seen_ts"].where(df["status"] != "active", now())
@@ -192,8 +236,28 @@ GROUP BY s.id ORDER BY cars DESC, s.name
 
 
 def search_options() -> tuple[list[str], dict[str, str]]:
-    """Saved searches with cars first, and a label for each like 'pistonheads-db9-coupe (12 for sale)'."""
+    """Saved searches for the car picked in the sidebar, with cars first, and a label for each like
+    'pistonheads-db9-coupe (12 for sale)'. A search that mixes cars (Autotrader alert emails) is listed under each,
+    counting only that car's adverts."""
     df = q(SEARCHES_SQL)
+    car = chosen_car()
+    if car != ALL_CARS and not df.empty:
+        named = search_cars()
+        links = q("SELECT ls.listing_id, s.name FROM listing_searches ls JOIN searches s ON s.id = ls.search_id")
+        mine = listings(car=car)
+        active = set(mine.loc[mine["status"] == "active", "id"].astype(int))
+        ids = set(mine["id"].astype(int))
+        counts = {n: (0, 0) for n in df["name"]}
+        for lid, name in zip(links["listing_id"], links["name"]):
+            if int(lid) in ids:
+                c, f = counts[name]
+                counts[name] = (c + 1, f + (int(lid) in active))
+        df["cars"] = df["name"].map(lambda n: counts[n][0])
+        df["for_sale"] = df["name"].map(lambda n: counts[n][1])
+        # keep searches with this car's adverts, and empty searches that name this car (or no car)
+        df = df[(df["cars"] > 0) | (df["name"].map(named.get).fillna(car) == car) & (df["cars"] == 0)
+                & ~df["name"].isin([n for n in named if named[n] != car])]
+        df = df.sort_values(["cars", "name"], ascending=[False, True])
     labels = {}
     for _, r in df.iterrows():
         n = int(r["for_sale"] or 0)
@@ -439,7 +503,7 @@ def chart_filters(cars: pd.DataFrame) -> charts.Filters:
     row = st.columns([2, 2, 2.6, 2, 1.5], vertical_alignment="bottom")
     search = row[0].selectbox("Search", [None] + searches,
                               format_func=lambda n: "All searches" if n is None else labels.get(n, n), key="ch_search")
-    text = row[1].text_input("Model or variant", placeholder="e.g. Volante, GT, Manual", key="ch_text")
+    text = row[1].text_input("Model or variant", placeholder="e.g. Volante, Touring, Manual", key="ch_text")
     sites = row[2].multiselect("Sites", sorted(cars["site"].unique()), format_func=charts.site_name,
                                placeholder="All sites", key="ch_sites")
     years = cars["year"].dropna().astype(int)
@@ -504,12 +568,12 @@ def draw_chart(chart: charts.Chart, data: charts.ChartData):
 
 
 def page_charts():
-    st.header("Charts")
+    st.header(f"Charts: {chosen_car()}")
     every = listings()
     if every.empty:
         st.info("No cars recorded yet. Run `python -m tracker run`, or try the demo database.")
         return
-    every = charts.prepare(every)
+    every = charts.prepare(every, CARS)
     f = chart_filters(every)
     cars = charts.apply_filters(every, f, search_members(f.search) if f.search else None)
     if cars.empty:
@@ -536,7 +600,7 @@ def page_charts():
         view = cars[["name", "subtitle", "body", "price", "mileage", "seller", "site_label", "seller_location", "status", "url"]].copy()
         view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
         st.dataframe(view.sort_values("price"), hide_index=True, width="stretch", column_config={
-            "name": "Car", "subtitle": "Variant", "body": "Body", "price": st.column_config.NumberColumn("Price (£)", format="localized"),
+            "name": "Car", "subtitle": "Variant", "body": "Version", "price": st.column_config.NumberColumn("Price (£)", format="localized"),
             "mileage": st.column_config.NumberColumn("Mileage", format="localized"), "seller": "Seller", "site_label": "Site",
             "seller_location": "Town", "status": "Status", "url": st.column_config.LinkColumn("Advert", display_text="Open"),
         })
@@ -552,8 +616,24 @@ if "page" not in st.session_state and DB.exists():
     watched = not q("SELECT 1 FROM watchlist LIMIT 1").empty
     st.session_state["page"] = "Watchlist" if watched else "Market"
 
+def car_options() -> list[str]:
+    """The tracked cars with adverts, most adverts first, then any with none yet, then 'Other' and 'All cars'."""
+    every = listings(car=ALL_CARS) if DB.exists() else pd.DataFrame(columns=["car"])
+    counts = every["car"].value_counts()
+    names = [c for c in counts.index if c != carmod.OTHER]
+    names += [c.name for c in CARS if c.name not in names]
+    if carmod.OTHER in counts.index:
+        names.append(carmod.OTHER)
+    return names + [ALL_CARS]
+
+
 with st.sidebar:
     st.title("Car price tracker")
+    options = car_options()
+    if st.session_state.get("car") not in options:
+        st.session_state["car"] = options[0]
+    st.selectbox("Car", options, key="car",
+                 help="Every page shows only this car. 'Other' is adverts that match none of the tracked cars.")
     page = st.radio("Page", list(PAGES), key="page", label_visibility="collapsed")
     st.divider()
     if st.button("Refresh data"):

@@ -12,15 +12,24 @@ Checked on 2026-11-29 from the cloud through a text-only reader, then probed liv
 - Lot pages: /for-sale/<year-make-model-n>. The slug is the listing ID, and it stays the same when a live
   lot ends, so a car's bids and its final price land on the same listing.
 
+Fin's live probe on 2026-11-30 found the page also embeds each lot as JSON (Algolia search hits with "slug",
+"features": {"mileage": "66,000 Miles", "modelYear": ...}, "priceSold", "isSoldPriceHidden", "currentBid",
+"dtSoldUTC", "noBids", "location"). The tracker fills gaps in the card text from it: mileage (often only in
+the JSON), year, end date, bids and location. A sold price is taken from the JSON only when the site marks it
+as public (isSoldPriceHidden false) and the card doesn't ask you to sign in to see it. Prices behind the
+sign-in are never used.
+
 The price recorded for a live lot is the current bid, not an asking price. raw["status"] says which.
 Set `stage = "sold"` on a search to read results instead of live auctions.
 """
 from __future__ import annotations
 
+import json
 import re
 
 from bs4 import BeautifulSoup, Tag
 
+from .autotrader import split_title
 from .base import CarRecord, ListingPage
 from .generic import CardSite, first_price, mileage, visible_text
 
@@ -45,6 +54,10 @@ class CollectingCars(CardSite):
 
     def parse_card(self, lid: str, url: str, card: Tag) -> CarRecord:
         rec = super().parse_card(lid, url, card)
+        # Titles start with the year ("2004 ALPINA (E46) B3 S COUPE - 41,000 Miles"), so split after it.
+        bare = re.sub(r"^\s*(?:19|20)\d{2}\s+", "", re.sub(r"\s+-\s+[\d,.]+k?\s+(?:miles|km)\b.*$", "", rec.title or "", flags=re.I))
+        if bare:
+            rec.make, rec.model = split_title(bare)
         text = card.get_text(" | ", strip=True)
         rec.price_gbp = None
         sold = SOLD_PRICE_RE.search(text)
@@ -79,6 +92,45 @@ class CollectingCars(CardSite):
             rec.seller_location = m.group(1).strip()
         return rec
 
+    def keep(self, rec: CarRecord, search: dict) -> bool:
+        """With no live lots for a query, /buy shows past (sold) ones instead; those belong to the sold search."""
+        if search.get("stage") != "sold" and rec.raw.get("status") == "sold":
+            return False
+        return super().keep(rec, search)
+
+    def parse_results(self, html: str, url: str, base_url: str):
+        records, pages = super().parse_results(html, url, base_url)
+        lots = embedded_lots(html)
+        for rec in records:
+            lot = lots.get(rec.site_listing_id)
+            if lot:
+                self.fill_from_lot(rec, lot)
+        return records, pages
+
+    def fill_from_lot(self, rec: CarRecord, lot: dict) -> None:
+        feats = lot.get("features") if isinstance(lot.get("features"), dict) else {}
+        if rec.mileage is None and feats.get("mileage"):
+            rec.mileage = mileage(str(feats["mileage"]))
+        if rec.year is None:
+            y = str(feats.get("modelYear") or lot.get("productYear") or "")
+            if y.isdigit() and len(y) == 4:
+                rec.year = int(y)
+        if rec.seller_location is None and lot.get("location"):
+            rec.seller_location = str(lot["location"]).strip()
+        if "bids" not in rec.raw and isinstance(lot.get("noBids"), int):
+            rec.raw["bids"] = lot["noBids"]
+        stage = lot.get("stage") or lot.get("listingStage")
+        if stage == "sold":
+            if "ended" not in rec.raw and lot.get("dtSoldUTC"):
+                rec.raw["ended"] = str(lot["dtSoldUTC"])[:10]
+            public = lot.get("isSoldPriceHidden") is False and not rec.raw.get("price_hidden")
+            if rec.price_gbp is None and public and isinstance(lot.get("priceSold"), (int, float)) and lot["priceSold"] > 0:
+                rec.price_gbp = int(lot["priceSold"])
+            if lot.get("isSoldPriceHidden"):
+                rec.raw["price_hidden"] = True
+        elif stage == "live" and rec.price_gbp is None and isinstance(lot.get("currentBid"), (int, float)) and lot["currentBid"] > 0:
+            rec.price_gbp = int(lot["currentBid"])
+
     def parse_listing(self, html: str, final_url: str) -> ListingPage:
         """An ended auction keeps its page. A sold lot is reported as gone, with its final price if shown."""
         soup = BeautifulSoup(html, "html.parser")
@@ -97,3 +149,52 @@ class CollectingCars(CardSite):
     def listing_price(self, soup, text: str) -> int | None:
         m = SOLD_PRICE_RE.search(text) or BID_RE.search(text)
         return int(m.group(1).replace(",", "")) if m else None
+
+
+def embedded_lots(html: str) -> dict[str, dict]:
+    """Lots in the page's embedded JSON, by slug. Reads every JSON object in the page's scripts and keeps
+    the ones that look like search hits (they have a "slug" and an "objectID")."""
+    soup = BeautifulSoup(html, "html.parser")
+    lots: dict[str, dict] = {}
+    decoder = json.JSONDecoder()
+
+    def walk(v, depth=0):
+        if depth > 40:
+            return
+        if isinstance(v, dict):
+            if isinstance(v.get("slug"), str) and "objectID" in v:
+                lots.setdefault(v["slug"], v)
+            for x in v.values():
+                walk(x, depth + 1)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, depth + 1)
+        elif isinstance(v, str) and '"objectID"' in v:
+            scan(v)  # JSON inside a string, as some frameworks embed it
+
+    def scan(text: str):
+        i = text.find("{")
+        while i != -1:
+            try:
+                obj, end = decoder.raw_decode(text, i)
+            except ValueError:
+                i = text.find("{", i + 1)
+                continue
+            walk(obj)
+            i = text.find("{", end)
+
+    for script in soup.find_all("script"):
+        text = script.string or ""
+        if '"objectID"' in text:
+            scan(text)
+        elif '\\"objectID\\"' in text:  # the JSON is itself inside a JS string literal
+            for m in STRING_RE.finditer(text):
+                if '\\"objectID\\"' in m.group(0):
+                    try:
+                        scan(json.loads(m.group(0)))
+                    except ValueError:
+                        pass
+    return lots
+
+
+STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)

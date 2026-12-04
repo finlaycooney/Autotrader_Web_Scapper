@@ -185,16 +185,27 @@ class Tracker:
             page, total, seen_ids, only_some = 1, None, set(), False
             keep = getattr(self.adapter, "keep", None)
             while True:
-                url = self.adapter.search_url(search, page, self.rules.base_url)
-                html = self.fetcher.get(url)
-                records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
+                # Sites whose later pages come from their own "View more" request (PistonHeads) say so here.
+                api_url = None
+                if page > 1 and hasattr(self.adapter, "api_page_url") and hasattr(self.fetcher, "get_json"):
+                    api_url = self.adapter.api_page_url(search, page, self.rules.base_url)
+                if api_url:
+                    data = self.fetcher.get_json(api_url, getattr(self.adapter, "api_headers", None))
+                    records, found_total = self.adapter.parse_api(data, api_url, self.rules.base_url)
+                    html = None
+                else:
+                    url = self.adapter.search_url(search, page, self.rules.base_url)
+                    html = self.fetcher.get(url)
+                    records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
                 partial = getattr(self.adapter, "partial_results", None)
-                if partial is not None and partial(html, records):
+                if partial is not None and html is not None and partial(html, records):
                     # the page shows only some of the cars, so missing ones may just be hidden
                     only_some = True
                 # Sites that only link the next few pages reveal more as we go, so the total can grow.
                 total = max(total or 1, min(found_total or 1, at.SITE_MAX_PAGES))
-                ids = {r.site_listing_id for r in records}
+                # Sponsored/featured cards change from load to load, so they don't count when checking whether the
+                # site has just shown the same page again (PistonHeads ignores ?page= on some searches).
+                ids = {r.site_listing_id for r in records if not r.raw.get("sponsored")} or {r.site_listing_id for r in records}
                 if not records or (page > 1 and ids <= seen_ids):
                     # an empty page, or the site showing the last page again: we've reached the end
                     complete = True
@@ -202,6 +213,9 @@ class Tracker:
                 seen_ids |= ids
                 if keep is not None:
                     records = [r for r in records if keep(r, search)]
+                car = self.cfg.car(search.get("car"))
+                if car is not None:
+                    records = [r for r in records if car_accepts(car, r, search)]
                 for rec in records:
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
                         self._fill_details(rec)
@@ -364,6 +378,13 @@ def _days_between(a: str | None, b: str | None) -> int:
     if not a or not b:
         return 0
     return max(0, (datetime.fromisoformat(b) - datetime.fromisoformat(a)).days)
+
+
+def car_accepts(car, rec: CarRecord, search: dict) -> bool:
+    """The search's car rules (years, words to keep and to drop). `match_title = false` on a search trusts the
+    site's own model filter, for sites whose card titles leave the model out (PistonHeads shows '2014 Alpina')."""
+    texts = [rec.title, rec.subtitle, rec.make, rec.model, rec.raw.get("body")]
+    return car.accepts(texts, rec.year, check_match=search.get("match_title", True), engine_cc=rec.raw.get("engine_cc"))
 
 
 def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:

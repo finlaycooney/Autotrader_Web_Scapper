@@ -121,6 +121,7 @@ Edit `tracker.toml`:
 
 - **`[sites.autotrader] terms`** starts as `"unchecked"`, and the tracker refuses to run a site until it says `"allowed"`. Read the site's terms of use first.
 - **`[[searches]]`** are the searches to re-run. The example tracks the Aston Martin DB9. You can set filters (`make`, `model`, `postcode`, `year_from`, `price_to`, `max_mileage` and so on) or paste a search URL from your browser as `url`, which is the most reliable option. Only `postcode`, `make`, `fuel` and the year filters have been used against the live site so far.
+- **Tracked cars.** Three are built in (`tracker/cars.py`): the **Aston Martin DB9**, the **BMW 335i (F30)** (2012-2016 saloons; 335d, Touring, Coupe, Convertible and GT left out, so older E90/E92 335is don't get in) and the **Alpina B3/D3** (every generation up to the F30/F31: E36, E46, E90 and F30, but not the 2019-on G20/G21). Set `car = "BMW 335i (F30)"` on a search and only adverts that pass that car's rules are recorded. Add `match_title = false` where the site's own model filter is enough and its card titles leave the model out. Change a car's rules, or add a car, with `[[cars]]` (see `tracker.example.toml`). A search with `enabled = false` stays in the file but isn't run.
 - **`[[watchlist]]`** lists specific cars by advert URL, with an optional `target_price`.
 - **`[alerts]`** chooses where alerts go: `console`, `ntfy` (free phone push), `email` or `none`.
 
@@ -149,14 +150,14 @@ streamlit run dashboard.py                        # the database in tracker.toml
 streamlit run dashboard.py -- --db data/demo.db   # or any other database
 ```
 
-It opens at http://localhost:8501 and has six pages:
+It opens at http://localhost:8501 and has six pages. The **Car** picker at the top of the sidebar chooses which car every page shows (DB9, 335i, Alpina B3/D3, "Other" for adverts that match none of them, or all cars). Cars from a search that names a `car` are filed under it; cars from Autotrader alert emails and the browser extension are sorted by their title.
 
 - **Watchlist:** a card per watched car with its price, change, days listed and a small price chart.
 - **Car detail:** the price-over-time chart, with Previous and Next buttons to cycle through the watchlist, a search, every car for sale or the cars that have gone. You can watch a car and set a target price here.
 - **Market:** for one search, price against mileage, the median asking price over time, and a sortable table of cars.
 - **Charts:** the whole market across every site and search, with filters for search, model or variant text, sites, model years, and whether to include cars that have gone. Totals at the top count a car advertised on two sites once. Hover any dot for the car; click it to open the advert or its Car detail page. Charts:
   - price against mileage, shaded by model year
-  - price by model year, Coupe and Volante as separate series with a median line each
+  - price by model year and version, with a median line each: Coupe and Volante for the DB9, M Sport or not for the 335i, and model and generation for the Alpinas (B3 E90, B3 F30, D3 F30, ...)
   - dealer and private asking prices
   - the spread of asking prices on a chosen date (default today), with an optional second date to compare
   - cars for sale and median asking price on each site
@@ -177,7 +178,7 @@ It opens at http://localhost:8501 and has six pages:
 
 Autotrader's robots.txt blocks its search and listing pages, so the tracker doesn't load them. Instead it reads the alert emails Autotrader sends for a saved search (new cars, price drops) and records those cars in the same database, so they appear in the dashboard and alerts like any other source. It never requests anything from autotrader.co.uk and never follows the links in the emails. The mailbox is opened read-only: nothing is marked read, moved or deleted.
 
-1. On autotrader.co.uk, save a search (for example Aston Martin DB9) and turn on email alerts for it.
+1. On autotrader.co.uk, save a search (for example Aston Martin DB9) and turn on email alerts for it. Save one per car you track (for the BMWs: BMW 3 Series 335i, 2012-2016, saloon; and Alpina B3 and D3, up to 2019). The tracker sorts the cars in the emails by their titles, so one `[email]` section covers every saved search.
 2. Add an `[email]` section to `tracker.toml` (see `tracker.example.toml`) and pick a way to read your mail:
    - **IMAP** (default, nothing extra to install). For Gmail, turn on 2-Step Verification, create an app password at https://myaccount.google.com/apppasswords, and put it in the environment: `export TRACKER_IMAP_PASSWORD='abcd efgh ijkl mnop'`. On a Google Workspace account, the admin has to allow IMAP and app passwords.
    - **Gmail API** (`backend = "gmail_api"`), if app passwords aren't available. Run `pip install -r requirements-gmail.txt`, create a Desktop OAuth client in Google Cloud Console with the Gmail API enabled, and save its JSON as `credentials.json` in the repository folder. The first run opens a browser to sign in; the read-only token is saved as `data/gmail-token.json`.
@@ -215,6 +216,8 @@ The computer needs to be on at the scheduled time.
 | Just Astons | `justastons` | The stock page. Sold cars are left out |
 
 Dealer sites list every model on one page, so their searches keep only cars whose title contains the search's `model`. You can also set `title_contains = ["DB9", "DB 9"]` on any search.
+
+PistonHeads ignores `?page=` in search URLs, so pages after the first are read the way its "View more" button reads them: a GET to `/api/graphql` (robots.txt disallows `/api/` but allows `/api/graphql`), paced and counted like a page load, with no cookies. It works for searches whose URL uses only `make-id`, `model-id` and `fuel-type`; any other parameter means only page 1 is read. If PistonHeads changes the request, the run stops with exit code 3 and says to update `api_hash` in `tracker/sites/pistonheads.py`.
 
 ### robots.txt
 
