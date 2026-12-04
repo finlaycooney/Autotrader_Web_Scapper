@@ -268,3 +268,13 @@ def test_pistonheads_view_more_refuses_unknown_url_params_and_reports_a_stale_qu
     from auto_trader import SelectorError
     with pytest.raises(SelectorError, match="api_hash"):
         ph.parse_api({"errors": [{"message": "PersistedQueryNotFound"}]}, "u", ph.default_base_url)
+
+
+def test_335i_engine_size_rule_doesnt_let_in_other_models():
+    """A live run kept a 340i whose seller gave 2990 cc. Other model names rule an advert out whatever its engine."""
+    c = cars.by_name(CARS, "BMW 335i (F30)")
+    assert not c.accepts(["BMW 3 Series 3.0 340i M Sport Saloon 4dr Petrol Auto"], 2016, engine_cc=2990)
+    assert not c.accepts(["BMW 3 Series"], 2016, engine_cc=2998)       # 340i engine, no model in the headline
+    assert not c.accepts(["BMW 3 Series 330i M Sport"], 2014, engine_cc=2979)
+    assert c.accepts(["BMW 3 Series"], 2014, engine_cc=2979)
+    assert c.accepts(["BMW 3 SERIES 335i Luxury 4dr Step Auto [Professional Media]"], 2014)

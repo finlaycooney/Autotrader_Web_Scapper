@@ -115,10 +115,11 @@ DEFAULT_CARS = [
         name="BMW 335i (F30)",
         match=["335i", r"\b335\b(?!\s*d)"],
         exclude=["335d", "touring", "estate", "coupe", "convertible", "cabrio", "gran turismo", r"\bgt\b",
-                 "alpina", r"\be9[0-3]\b", r"\bf3[1-4]\b", r"\bg2[01]\b", "diesel"],
+                 "alpina", r"\be9[0-3]\b", r"\bf3[1-4]\b", r"\bg2[01]\b", "diesel",
+                 r"\b(?:3[1-4][0-9]|m?1[2-4]0)(?!5)[id]\b(?<!335i)"],  # other models: 340i, 330i, 320d, M140i...
         year_from=2012,
         year_to=2016,
-        engine_cc=[2970, 2990],  # the 335i's N55 is 2979 cc; the 340i's B58 that replaced it is 2998 cc
+        engine_cc=[2975, 2985],  # the 335i's N55 is 2979 cc; the 340i's B58 is 2998 cc (one seller put 2990)
         bodies={"M Sport": r"\bm\s?sport\b"},
         default_body="Sport / Luxury / SE",
     ),
