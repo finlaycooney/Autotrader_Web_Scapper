@@ -384,7 +384,7 @@ def page_market():
     # browser extension. Then each saved search on its own.
     n_all = int((everything["status"] == "active").sum()) if not everything.empty else 0
     labels = {**labels, EVERY_SEARCH: f"All {'cars' if car == ALL_CARS else car} adverts ({n_all} for sale)"}
-    name = st.selectbox("Search", [EVERY_SEARCH] + searches, format_func=lambda n: labels.get(n, n), key="market_search")
+    name = st.selectbox("Search", [EVERY_SEARCH] + searches, format_func=lambda n: labels.get(n, n), key=f"market_search_{car}")  # one per car, so the label follows the Car picker
     st.header("Market: " + ("all " + ("cars" if car == ALL_CARS else car) if name == EVERY_SEARCH else name))
     if name == EVERY_SEARCH:
         df = everything
@@ -437,7 +437,7 @@ def page_market():
     st.markdown("**Cars**")
     show_sold = st.toggle("Include cars that have gone", value=False)
     table = df if show_sold else active
-    view = table[["name", "subtitle", "last_price", "change", "last_mileage", "days_listed", "site", "seller_type",
+    view = table[["name", "site", "subtitle", "last_price", "change", "last_mileage", "days_listed", "seller_type",
                   "seller_location", "status", "watched", "url"]].copy()
     view["site"] = view["site"].map(charts.site_name)
     view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
