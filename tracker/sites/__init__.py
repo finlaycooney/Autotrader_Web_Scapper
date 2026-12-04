@@ -6,10 +6,13 @@ from urllib.parse import urlparse
 from .autotrader import Autotrader
 from .base import CarRecord, ListingPage, SiteAdapter, SiteRules
 from .carandclassic import CarAndClassic
+from .cazoo import Cazoo
+from .classictrader import ClassicTrader
 from .collectingcars import CollectingCars
 from .dealers import ChilternAston, JustAstons, McGurk, NicholasMee
 from .parkers import Parkers
 from .pistonheads import PistonHeads
+from .theaa import TheAA
 
 ADAPTERS: dict[str, SiteAdapter] = {
     "autotrader": Autotrader(),
@@ -21,6 +24,9 @@ ADAPTERS: dict[str, SiteAdapter] = {
     "mcgurk": McGurk(),
     "chilternaston": ChilternAston(),
     "justastons": JustAstons(),
+    "theaa": TheAA(),
+    "classictrader": ClassicTrader(),
+    "cazoo": Cazoo(),
 }
 
 

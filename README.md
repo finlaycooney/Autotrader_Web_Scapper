@@ -214,6 +214,9 @@ The computer needs to be on at the scheduled time.
 | McGurk | `mcgurk` | The stock page, and `stock = "sold"` for the recently-sold pages, which show sold prices |
 | Chiltern Aston Centre | `chilternaston` | The stock page. "Deposit Taken" cars are kept, with no price |
 | Just Astons | `justastons` | The stock page. Sold cars are left out |
+| AA Cars | `theaa` | Model pages (`/used-cars/bmw/alpina`, `/used-cars/bmw/3-series/335`, `/used-cars/aston-martin/db9`). robots.txt blocks the adverts and the full search, so only the latest few cars a model page shows are read, prices come from the cards, and cars that drop off aren't marked missing |
+| Classic Trader | `classictrader` | Search pages (`/uk/cars/search/alpina/b3`, `?page=N`). No robots.txt rules. Prices are shown in pounds converted from the seller's currency, mileage is often in km. Uses its own model names (the DB9 is `db-9`) |
+| Cazoo | `cazoo` | Model pages (`/cars/bmw/alpina/d3/`). robots.txt blocks every URL with a `?` (so no page 2 or filters) and every advert, so a search reads the first 24 cars of one model page |
 
 Dealer sites list every model on one page, so their searches keep only cars whose title contains the search's `model`. You can also set `title_contains = ["DB9", "DB 9"]` on any search.
 
@@ -225,7 +228,8 @@ Every page the tracker loads is checked against that site's robots.txt first, no
 
 - Rules for `User-agent: *` apply, including the `*` and `$` wildcards (RFC 9309). Python's built-in parser ignores wildcards, so it isn't used.
 - A disallowed search page skips that search and the run reports it. A disallowed advert page is skipped and logged, and the rest of the run carries on.
-- If robots.txt can't be fetched, or returns 401 or 403, nothing on that site is loaded.
+- If robots.txt can't be fetched, returns 401, 403 or 429, or comes back as a web page (a bot check) instead of a robots.txt file, nothing on that site is loaded.
+- Cazoo answers plain requests for its robots.txt with a 429 bot checkpoint, so for Cazoo only the tracker reads robots.txt in its browser, the same way it loads Cazoo's pages. If that doesn't give a real robots.txt either, nothing on Cazoo is loaded.
 - A `Crawl-delay` raises the delay between pages if it is longer than the site's `delay`.
 
 ### Adding another site

@@ -101,6 +101,7 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         if terms not in TERMS_STATUSES:
             raise ConfigError(f"[sites.{name}] terms must be one of {TERMS_STATUSES}, not '{terms}'.")
         raw.setdefault("base_url", ADAPTERS[name].default_base_url)
+        raw.setdefault("robots_in_browser", getattr(ADAPTERS[name], "robots_in_browser", False))
         known = SiteRules.__dataclass_fields__
         sites[name] = SiteRules(**{k: v for k, v in raw.items() if k in known})
 
