@@ -46,6 +46,9 @@ class Car:
     # Generations, oldest first: {"label": "E90", "match": r"\be9[0-3]\b", "year_from": 2007, "year_to": 2012}.
     # The chassis code in the title wins; otherwise the model year picks one.
     generations: list[dict] = field(default_factory=list)
+    # [min, max] engine size in cc. An advert whose title leaves the model out ("BMW 3 Series") still matches when the
+    # site gives an engine size in this range. Exclusions and years still apply.
+    engine_cc: list[int] = field(default_factory=list)
 
     def _found(self, patterns: Iterable[str], hay: str) -> list[bool]:
         return [bool(_rx(p).search(hay)) for p in patterns]
@@ -62,11 +65,15 @@ class Car:
         y = int(year)
         return (self.year_from is None or y >= self.year_from) and (self.year_to is None or y <= self.year_to)
 
-    def accepts(self, texts: Iterable, year=None, check_match: bool = True) -> bool:
+    def engine_ok(self, cc) -> bool:
+        return bool(self.engine_cc) and isinstance(cc, (int, float)) and self.engine_cc[0] <= cc <= self.engine_cc[1]
+
+    def accepts(self, texts: Iterable, year=None, check_match: bool = True, engine_cc=None) -> bool:
         """Whether an advert is this car. `check_match=False` trusts the site's own model filter for the match words
         (useful where a site's card title leaves the model out), but still applies exclusions and years."""
         hay = haystack(texts)
-        return (not check_match or self.matches_text(hay)) and not self.excluded(hay) and self.year_ok(year)
+        matched = not check_match or self.matches_text(hay) or self.engine_ok(engine_cc)
+        return matched and not self.excluded(hay) and self.year_ok(year)
 
     def generation(self, texts: Iterable, year=None) -> str:
         hay = haystack(texts)
@@ -111,6 +118,7 @@ DEFAULT_CARS = [
                  "alpina", r"\be9[0-3]\b", r"\bf3[1-4]\b", r"\bg2[01]\b", "diesel"],
         year_from=2012,
         year_to=2016,
+        engine_cc=[2970, 2990],  # the 335i's N55 is 2979 cc; the 340i's B58 that replaced it is 2998 cc
         bodies={"M Sport": r"\bm\s?sport\b"},
         default_body="Sport / Luxury / SE",
     ),

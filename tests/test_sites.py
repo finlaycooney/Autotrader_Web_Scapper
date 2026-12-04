@@ -180,12 +180,14 @@ def test_pistonheads_run_end_to_end(tmp_path):
     cfg = ph_cfg(tmp_path)
     conn = db.connect(cfg.database)
     page1 = fixture("pistonheads_results.html")
-    pages = {f"{PH}/buy/search?make-id=14": page1,
-             f"{PH}/buy/search?make-id=14&page=2": page1}  # the site repeating itself: treated as the end
+    api2 = get_adapter("pistonheads").api_page_url(cfg.searches[0], 2, PH)
+    repeat = {"data": {"searchPage": {"adverts": [{"id": "18930262", "price": 32950}, {"id": "20705693", "price": 41995}],
+                                      "total": 732, "offset": 16}}}
+    pages = {f"{PH}/buy/search?make-id=14": page1, api2: repeat}  # the site repeating itself: treated as the end
     fetcher = FakeFetcher(pages, robots_txt={PH: PISTONHEADS_ROBOTS})
     result = run_site(conn, cfg, "pistonheads", cfg.searches, fetcher)
     assert result.exit_code == 0 and result.seen == 2 and result.new == 2
-    assert fetcher.requested == [f"{PH}/buy/search?make-id=14", f"{PH}/buy/search?make-id=14&page=2"]
+    assert fetcher.requested == [f"{PH}/buy/search?make-id=14", api2]
     rows = conn.execute("SELECT site_listing_id, last_price FROM listings ORDER BY site_listing_id").fetchall()
     assert [tuple(r) for r in rows] == [("18930262", 32950), ("20705693", 41995)]
     run = conn.execute("SELECT complete FROM runs ORDER BY id DESC LIMIT 1").fetchone()
@@ -205,7 +207,9 @@ def test_disallowed_listing_pages_are_skipped(tmp_path):
     cfg = ph_cfg(tmp_path)
     cfg.searches[0]["details"] = True
     conn = db.connect(cfg.database)
-    pages = {f"{PH}/buy/search?make-id=14": fixture("pistonheads_results.html")}
+    api2 = get_adapter("pistonheads").api_page_url(cfg.searches[0], 2, PH)
+    pages = {f"{PH}/buy/search?make-id=14": fixture("pistonheads_results.html"),
+             api2: {"data": {"searchPage": {"adverts": [], "total": 2, "offset": 16}}}}
     fetcher = FakeFetcher(pages, robots_txt={PH: "User-agent: *\nDisallow: /buy/listing/\n"})
     result = run_site(conn, cfg, "pistonheads", cfg.searches, fetcher)
     assert result.seen == 2

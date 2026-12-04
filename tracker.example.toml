@@ -193,15 +193,14 @@ alert_new = true
 
 # PistonHeads has no 335 model filter, so this reads every petrol F30 ("3 Series F30 [12-19]", model-id=1706,
 # fuel-type=PTL: 230 cars, about 15 pages, on 2026-12-04) and the car rules keep the 335i saloons. The URL is the
-# "Search 230 cars" link on /buy/bmw/f30-3-series-post-12/fuel/petrol. PistonHeads currently ignores ?page= on this
-# search (a live run on 2026-12-04 got page 1 fifteen times; "View more" loads the rest through its own API), so
-# only the first 16 cars are read until paging is fixed.
+# "Search 230 cars" link on /buy/bmw/f30-3-series-post-12/fuel/petrol. Pages after the first come from the same
+# request the site's "View more" button makes, so only make-id, model-id and fuel-type can be used in the URL.
 [[searches]]
 name = "pistonheads-335i"
 site = "pistonheads"
 car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons; drops 330i/320i/328i, Touring, GT
 url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=1706"
-max_pages = 1              # see above: later pages repeat page 1 for now
+max_pages = 16
 alert_new = true
 
 [[searches]]

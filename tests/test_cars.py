@@ -220,3 +220,51 @@ def test_stops_when_site_ignores_page_param_even_if_sponsored_cards_change(tmp_p
     run_site(conn, cfg, "pistonheads", cfg.searches, fetcher)
     assert fetcher.loads == 2
     assert [r[0] for r in conn.execute("SELECT site_listing_id FROM listings")] == ["21307752"]
+
+
+def api_advert(lid, headline, year, cc, body="Saloon", price=11995):
+    """Shaped like an advert from PistonHeads' "View more" answer (captured 2026-12-04)."""
+    return {"id": lid, "headline": headline, "price": price, "isPriceOnApplication": False, "isPriceOnAuction": False,
+            "isFeatured": False, "year": year, "makeAnalyticsName": "BMW", "modelAnalyticsName": "F30 3 Series [Post-12]",
+            "seller": {"id": "1", "location": "Ilford, United Kingdom", "name": "MHAS", "sellerType": "Trade"},
+            "specificationData": {"bodyType": body, "colour": "Black", "engineSize": cc, "fuelType": "Petrol",
+                                  "mileage": 71800, "transmissionType": "Auto"}}
+
+
+def test_pistonheads_pages_after_the_first_come_from_view_more_api(tmp_path):
+    base = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=1706"
+    search = {"name": "ph-335i", "site": "pistonheads", "url": base, "car": "BMW 335i (F30)", "max_pages": 16}
+    ph = get_adapter("pistonheads")
+    head = "<html><body><p>You've viewed 16 of 40 results</p><ul>"
+    page1 = head + ph_card("21307752", "BMW 3 Series 3.0 335i M Sport Auto 4dr") + ph_card("100", "BMW 3 Series 320i Sport") + \
+        "</ul></body></html>"
+    api = lambda n, ads: {"data": {"searchPage": {"adverts": ads, "total": 40, "offset": (n - 1) * 16}}}  # noqa: E731
+    pages = {
+        base: page1,
+        ph.api_page_url(search, 2, ph.default_base_url): api(2, [
+            api_advert("201", "BMW 3 Series ", 2014, 2979),                     # no model in the headline: 2979 cc
+            api_advert("202", "BMW 3 Series 320i M Sport", 2015, 1998),
+            api_advert("203", "BMW 3 Series 335i M Sport Touring", 2014, 2979, body="Estate"),
+            api_advert("204", "BMW 3 Series 340i M Sport", 2016, 2998),
+        ]),
+        ph.api_page_url(search, 3, ph.default_base_url): api(3, [api_advert("301", "BMW 335i Sport", 2013, 2979)]),
+    }
+    cfg = config.from_dict({"database": str(tmp_path / "cars.db"), "sites": {"pistonheads": {"terms": "allowed"}},
+                            "searches": [search], "alerts": {"channel": "none"}})
+    conn = db.connect(cfg.database)
+    fetcher = FakeFetcher(pages, robots_txt={"https://www.pistonheads.com": "User-agent: *\nDisallow: /api/\nAllow: /api/graphql\n"})
+    result = run_site(conn, cfg, "pistonheads", cfg.searches, fetcher)
+    assert result.exit_code == 0 and fetcher.loads == 3
+    assert "variables=" in fetcher.requested[1] and "offset%22%3A16" in fetcher.requested[1]
+    rows = conn.execute("SELECT site_listing_id, title, subtitle, seller_location FROM listings ORDER BY site_listing_id").fetchall()
+    assert [r[0] for r in rows] == ["201", "21307752", "301"]
+    assert tuple(rows[0])[2:] == ("3.0 Petrol Saloon Auto", "Ilford")
+
+
+def test_pistonheads_view_more_refuses_unknown_url_params_and_reports_a_stale_query():
+    ph = get_adapter("pistonheads")
+    s = {"name": "x", "url": "https://www.pistonheads.com/buy/search?make-id=17&body-type=SAL"}
+    assert ph.api_page_url(s, 2, ph.default_base_url) is None  # unknown parameter: read page 1 only, don't guess
+    from auto_trader import SelectorError
+    with pytest.raises(SelectorError, match="api_hash"):
+        ph.parse_api({"errors": [{"message": "PersistedQueryNotFound"}]}, "u", ph.default_base_url)

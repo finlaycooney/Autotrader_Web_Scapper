@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
@@ -116,7 +116,9 @@ class PistonHeads(CardSite):
 
     def record_from_advert(self, lid: str, ad: dict, state: dict, base_url: str) -> CarRecord:
         spec = ad.get("specificationData") or {}
-        seller = state.get(((ad.get("seller") or {}).get("__ref")) or "", {}) or {}
+        seller = ad.get("seller") or {}
+        if "__ref" in seller:  # page data keeps sellers apart; the API puts them inline
+            seller = state.get(seller["__ref"], {}) or {}
         poa = bool(ad.get("isPriceOnApplication") or ad.get("isPriceOnAuction"))
         price = ad.get("price") if isinstance(ad.get("price"), (int, float)) and not poa else None
         miles = spec.get("mileage")
@@ -136,14 +138,76 @@ class PistonHeads(CardSite):
             rec.seller_type = "Dealer" if kind == "trade" else "Private" if kind == "private" else seller["sellerType"]
         if ad.get("isFeatured"):
             rec.raw["featured"] = True
-        if poa:
-            rec.raw["price_on_application"] = True
-            rec.subtitle = "Price on application"
         if spec.get("bodyType"):
             rec.raw["body"] = spec["bodyType"]
         if spec.get("transmissionType"):
             rec.raw["gearbox"] = spec["transmissionType"]
+        cc = spec.get("engineSize")
+        if isinstance(cc, (int, float)) and cc > 0:
+            rec.raw["engine_cc"] = int(cc)
+        # Some headlines are just "BMW 3 Series", so the variant line carries the spec: "3.0 Petrol Saloon Auto".
+        spec_line = " ".join(str(x) for x in [f"{cc / 1000:.1f}" if rec.raw.get("engine_cc") else None,
+                                              spec.get("fuelType"), spec.get("bodyType"), spec.get("transmissionType")] if x)
+        if poa:
+            rec.raw["price_on_application"] = True
+        rec.subtitle = " · ".join(x for x in ["Price on application" if poa else None, spec_line] if x) or None
         return rec
+
+    # ------------------------------------------------------------------ "View more" (pages after the first)
+    # PistonHeads ignores ?page= (a live run on 2026-12-04 got page 1 fifteen times). Its "View more" button asks
+    # its GraphQL API for the next adverts instead: a GET to /api/graphql, which robots.txt allows (it disallows
+    # the rest of /api/). The request is an Apollo persisted query: the URL carries the query's sha256, not its
+    # text. Captured from the site on Fin's Mac on 2026-12-04; it works without cookies or a token.
+    api_path = "/api/graphql"
+    api_hash = "5a85fe24f56372a464d78720750b4e6ac7646d47819b2147509ea7dbcdb7b67b"
+    api_headers = {
+        "Accept": "application/graphql-response+json,application/json;q=0.9",
+        "Content-Type": "application/json",
+        "apollographql-client-name": "pistonheads-web",
+        "apollographql-client-version": "1.0.0",
+    }
+    # Search-URL parameters and the API variables they become. Only these were seen on the site; a search URL with
+    # any other parameter reads its first page only, rather than guess.
+    URL_TO_API = {"make-id": "makeIds", "model-id": "modelIds", "fuel-type": "fuelTypeCodes"}
+
+    def api_variables(self, search: dict, base_url: str) -> dict | None:
+        query = parse_qsl(urlparse(self.search_url(search, 1, base_url)).query)
+        variables: dict = {"categoryName": "used-cars", "distance": "2147483647"}
+        for key, value in query:
+            name = self.URL_TO_API.get(key)
+            if name is None:
+                log.warning("%s: '%s=' in the search URL has no known API equivalent, so only page 1 is read.",
+                            self.name, key)
+                return None
+            variables.setdefault(name, []).append(value)
+        return variables
+
+    def api_page_url(self, search: dict, page: int, base_url: str) -> str | None:
+        """The "View more" request for one page of results (page 2 and on), or None to load the page itself."""
+        variables = self.api_variables(search, base_url)
+        if variables is None:
+            return None
+        variables.update(limit=self.page_size, offset=(page - 1) * self.page_size, numberOfFeaturedAdverts=0)
+        extensions = {"persistedQuery": {"version": 1, "sha256Hash": self.api_hash}}
+        params = urlencode({"operationName": "SearchPage", "variables": json.dumps(variables, separators=(",", ":")),
+                            "extensions": json.dumps(extensions, separators=(",", ":"))})
+        return f"{base_url.rstrip('/')}{self.api_path}?{params}"
+
+    def parse_api(self, data: dict, url: str, base_url: str) -> tuple[list[CarRecord], int | None]:
+        errors = data.get("errors") or []
+        if any("PersistedQueryNotFound" in json.dumps(e) or "PERSISTED_QUERY_NOT_FOUND" in json.dumps(e) for e in errors):
+            raise at.SelectorError(
+                f"{self.name}: the site no longer knows the saved \"View more\" query. Capture the request again "
+                f"and update api_hash in tracker/sites/{self.name}.py."
+            )
+        page = ((data.get("data") or {}).get("searchPage")) if isinstance(data, dict) else None
+        if not isinstance(page, dict) or not isinstance(page.get("adverts"), list):
+            raise at.SelectorError(f"{self.name}: unexpected answer from {url}: {json.dumps(data)[:300]}")
+        records = [self.record_from_advert(str(ad["id"]), ad, {}, base_url) for ad in page["adverts"]
+                   if isinstance(ad, dict) and ad.get("id")]
+        total = page.get("total")
+        pages = max(1, -(-int(total) // self.page_size)) if isinstance(total, int) else None
+        return records, pages
 
     def refine(self, rec: CarRecord, card: Tag, text: str) -> None:
         chunks = [c.strip() for c in text.split("|") if c.strip()]

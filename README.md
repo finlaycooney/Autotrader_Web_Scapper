@@ -217,6 +217,8 @@ The computer needs to be on at the scheduled time.
 
 Dealer sites list every model on one page, so their searches keep only cars whose title contains the search's `model`. You can also set `title_contains = ["DB9", "DB 9"]` on any search.
 
+PistonHeads ignores `?page=` in search URLs, so pages after the first are read the way its "View more" button reads them: a GET to `/api/graphql` (robots.txt disallows `/api/` but allows `/api/graphql`), paced and counted like a page load, with no cookies. It works for searches whose URL uses only `make-id`, `model-id` and `fuel-type`; any other parameter means only page 1 is read. If PistonHeads changes the request, the run stops with exit code 3 and says to update `api_hash` in `tracker/sites/pistonheads.py`.
+
 ### robots.txt
 
 Every page the tracker loads is checked against that site's robots.txt first, not only the first page of a run:

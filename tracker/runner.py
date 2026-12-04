@@ -185,11 +185,20 @@ class Tracker:
             page, total, seen_ids, only_some = 1, None, set(), False
             keep = getattr(self.adapter, "keep", None)
             while True:
-                url = self.adapter.search_url(search, page, self.rules.base_url)
-                html = self.fetcher.get(url)
-                records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
+                # Sites whose later pages come from their own "View more" request (PistonHeads) say so here.
+                api_url = None
+                if page > 1 and hasattr(self.adapter, "api_page_url") and hasattr(self.fetcher, "get_json"):
+                    api_url = self.adapter.api_page_url(search, page, self.rules.base_url)
+                if api_url:
+                    data = self.fetcher.get_json(api_url, getattr(self.adapter, "api_headers", None))
+                    records, found_total = self.adapter.parse_api(data, api_url, self.rules.base_url)
+                    html = None
+                else:
+                    url = self.adapter.search_url(search, page, self.rules.base_url)
+                    html = self.fetcher.get(url)
+                    records, found_total = self.adapter.parse_results(html, url, self.rules.base_url)
                 partial = getattr(self.adapter, "partial_results", None)
-                if partial is not None and partial(html, records):
+                if partial is not None and html is not None and partial(html, records):
                     # the page shows only some of the cars, so missing ones may just be hidden
                     only_some = True
                 # Sites that only link the next few pages reveal more as we go, so the total can grow.
@@ -374,8 +383,8 @@ def _days_between(a: str | None, b: str | None) -> int:
 def car_accepts(car, rec: CarRecord, search: dict) -> bool:
     """The search's car rules (years, words to keep and to drop). `match_title = false` on a search trusts the
     site's own model filter, for sites whose card titles leave the model out (PistonHeads shows '2014 Alpina')."""
-    texts = [rec.title, rec.subtitle, rec.make, rec.model]
-    return car.accepts(texts, rec.year, check_match=search.get("match_title", True))
+    texts = [rec.title, rec.subtitle, rec.make, rec.model, rec.raw.get("body")]
+    return car.accepts(texts, rec.year, check_match=search.get("match_title", True), engine_cc=rec.raw.get("engine_cc"))
 
 
 def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:
