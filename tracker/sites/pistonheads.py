@@ -30,8 +30,7 @@ from .generic import CardSite
 # PistonHeads files Alpinas as their own make, not under BMW.
 MAKE_IDS = {"aston martin": 14, "bmw": 17, "alpina": 2904}
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
-# The BMW 335's model-id isn't linked from any page a text reader could see (listings head it "BMW 335", but
-# /buy/bmw/335 just shows every BMW), so that search takes a pasted `url` instead.
+# BMW has no 335 model: the F30 is "3 Series F30 [12-19]", model-id=1706, and fuel-type=PTL narrows it to petrol.
 MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908}
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)

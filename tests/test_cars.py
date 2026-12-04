@@ -74,8 +74,9 @@ def test_example_config_has_the_new_cars():
     for s in cfg.searches:
         by_car.setdefault(s.get("car"), []).append(s["name"])
     assert "pistonheads-alpina-b3" in by_car["Alpina B3/D3"]
-    # the 335i searches all wait to be switched on: PistonHeads for a pasted URL, Collecting Cars for its bot check
-    assert "BMW 335i (F30)" not in by_car
+    # PistonHeads has no 335 model, so the 335i search reads petrol F30s; Collecting Cars waits for its bot check
+    assert by_car["BMW 335i (F30)"] == ["pistonheads-335i"]
+    assert cfg.search("pistonheads-335i")["url"].endswith("fuel-type=PTL&make-id=17&model-id=1706")
     ph = get_adapter("pistonheads")
     assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
         "https://www.pistonheads.com/buy/search?make-id=2904&model-id=3287"

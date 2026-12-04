@@ -191,17 +191,16 @@ alert_new = true
 # The Aston specialist dealers don't sell BMWs, Parkers shows only 12 cars per model page, and Car & Classic's
 # robots.txt is still behind a bot check, so these cars come from PistonHeads, Collecting Cars and Autotrader emails.
 
-# PistonHeads has no 335 model filter: the nearest is "3 Series F30 [12-19]" (model-id=1706, about 1,000 cars,
-# 64 pages a day). On pistonheads.com/buy pick BMW > 3 Series F30 > Petrol > 6 cylinder > Saloon, copy the
-# address, paste it as `url` and set enabled = true.
+# PistonHeads has no 335 model filter, so this reads every petrol F30 ("3 Series F30 [12-19]", model-id=1706,
+# fuel-type=PTL: 230 cars, about 15 pages, on 2026-12-04) and the car rules keep the 335i saloons. The URL is the
+# "Search 230 cars" link on /buy/bmw/f30-3-series-post-12/fuel/petrol.
 [[searches]]
 name = "pistonheads-335i"
 site = "pistonheads"
-car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons; drops 335d, Touring, Coupe, Convertible, GT
-url = ""                   # starts "https://www.pistonheads.com/buy/search?make-id=17&model-id=1706&..."
-max_pages = 10
+car = "BMW 335i (F30)"     # keeps 2012-2016 335i saloons; drops 330i/320i/328i, Touring, GT
+url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=1706"
+max_pages = 16
 alert_new = true
-enabled = false            # until the url is filled in: without it the search would read every BMW
 
 [[searches]]
 name = "pistonheads-alpina-b3"
