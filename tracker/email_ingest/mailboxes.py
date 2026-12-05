@@ -13,6 +13,8 @@ import base64
 import imaplib
 import logging
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,17 +34,39 @@ def gmail_query(cfg: dict, days: int) -> str:
     return " ".join(x for x in (f"({senders})", excluded, f"newer_than:{days}d", cfg.get("query", "")) if x)
 
 
+KEYCHAIN_SERVICE = "cartracker-imap"
+
+
+def imap_password(cfg: dict) -> str | None:
+    """The app password: from the environment variable named in [email], or else (on a Mac) from the login
+    Keychain, where `security add-generic-password -s cartracker-imap -a <imap_user> -w` stores it. The Keychain
+    works for the daily LaunchAgent run, which doesn't see variables exported in a Terminal."""
+    password = os.environ.get(cfg.get("imap_password_env") or "")
+    if password:
+        return password
+    service = cfg.get("keychain_service", KEYCHAIN_SERVICE)
+    if sys.platform != "darwin" or not service or not cfg.get("imap_user"):
+        return None
+    try:
+        out = subprocess.run(["security", "find-generic-password", "-s", service, "-a", cfg["imap_user"], "-w"],
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None if out.returncode == 0 else None
+
+
 class ImapMailbox:
     def __init__(self, cfg: dict):
         self.cfg = cfg
 
     def messages(self, days: int) -> Iterator[bytes]:
         host, user = self.cfg["imap_host"], self.cfg["imap_user"]
-        password = os.environ.get(self.cfg["imap_password_env"])
+        password = imap_password(self.cfg)
         if not user or not password:
             raise MailboxError(
-                f"IMAP needs imap_user in [email] and the password in the {self.cfg['imap_password_env']} environment "
-                "variable. For Gmail, use an app password, not your normal one."
+                f"IMAP needs imap_user in [email] and an app password: in the {self.cfg['imap_password_env']} environment "
+                f"variable, or on a Mac in the Keychain (security add-generic-password -s {KEYCHAIN_SERVICE} -a {user or '<imap_user>'} -w). "
+                "For Gmail, use an app password, not your normal one."
             )
         conn = imaplib.IMAP4_SSL(host, int(self.cfg["imap_port"]))
         try:
@@ -142,8 +166,8 @@ def not_set_up(cfg: dict, token_dir: Path) -> str | None:
     if backend == "imap":
         if (cfg.get("imap_user") or "").strip().lower() in PLACEHOLDER_USERS:
             return "no imap_user in [email]"
-        if not os.environ.get(cfg.get("imap_password_env") or ""):
-            return f"the {cfg.get('imap_password_env')} environment variable isn't set"
+        if not imap_password(cfg):
+            return f"no app password (the {cfg.get('imap_password_env')} environment variable or the Mac Keychain)"
         return None
     if backend == "gmail_api":
         creds = Path(cfg.get("gmail_credentials") or "credentials.json").expanduser()

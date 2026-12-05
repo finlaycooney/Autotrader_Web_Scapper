@@ -213,9 +213,9 @@ class Tracker:
                 seen_ids |= ids
                 if keep is not None:
                     records = [r for r in records if keep(r, search)]
-                car = self.cfg.car(search.get("car"))
-                if car is not None:
-                    records = [r for r in records if car_accepts(car, r, search)]
+                wanted = self.cfg.search_cars(search)
+                if wanted:
+                    records = [r for r in records if any(car_accepts(c, r, search) for c in wanted)]
                 for rec in records:
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
                         self._fill_details(rec)

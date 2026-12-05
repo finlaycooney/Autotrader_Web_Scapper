@@ -25,8 +25,8 @@ CARS = cars.DEFAULT_CARS
     ("BMW 3 Series 3.0 335i ActiveHybrid 3 Luxury Auto Euro 5 (s/s) 4dr", 2012, cars.OTHER, None),
     ("BMW 3 Series 3.0 335i M Sport Auto Euro 6 (s/s) 4dr", 2014, "BMW 335i (F30)", "M Sport Saloon"),
     ("BMW 3 Series 335i M Sport Touring", 2014, "BMW 335i (F30)", "M Sport Touring"),
-    ("BMW 3 Series 335i Touring SE", 2010, cars.OTHER, None),                 # E91, too early
-    ("BMW 3 Series 335i SE", 2010, cars.OTHER, None),                         # E90, too early
+    ("BMW 3 Series 335i Touring SE", 2010, "BMW 335i (E90)", "Touring"),      # E91: the older car since 2026-12-05
+    ("BMW 3 Series 335i SE", 2010, "BMW 335i (E90)", "Saloon"),
     ("BMW 3 Series 335i Luxury Gran Turismo", 2014, "BMW 335i (F30)", "GT"),
     ("BMW ALPINA B3 BITURBO AUTO", 2016, "Alpina B3/D3", "B3 F30"),
     ("2014 Alpina D3 BiTurbo F30 Touring", 2014, "Alpina B3/D3", "D3 F30"),
@@ -76,11 +76,13 @@ def test_example_config_has_the_new_cars():
     cfg = config.load(ROOT / "tracker.example.toml")
     by_car = {}
     for s in cfg.searches:
-        by_car.setdefault(s.get("car"), []).append(s["name"])
+        for car in ([s["car"]] if isinstance(s.get("car"), str) else s.get("car") or [None]):
+            by_car.setdefault(car, []).append(s["name"])
     assert "pistonheads-alpina-b3" in by_car["Alpina B3/D3"]
     # PistonHeads has no 335 model, so the 335i search reads petrol F30s; Collecting Cars waits for its bot check;
     # AA Cars has a 335 model page
     assert by_car["BMW 335i (F30)"] == ["pistonheads-335i", "theaa-335i"]
+    assert by_car["BMW 335i (E90)"] == ["pistonheads-335i-e90", "theaa-335i"]
     assert cfg.search("pistonheads-335i")["url"].endswith("fuel-type=PTL&make-id=17&model-id=1706")
     ph = get_adapter("pistonheads")
     assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
@@ -284,3 +286,38 @@ def test_335i_engine_size_rule_doesnt_let_in_other_models():
     assert not c.accepts(["BMW 3 Series 330i M Sport"], 2014, engine_cc=2979)
     assert c.accepts(["BMW 3 Series"], 2014, engine_cc=2979)
     assert c.accepts(["BMW 3 SERIES 335i Luxury 4dr Step Auto [Professional Media]"], 2014)
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("BMW 3 Series 335i M Sport 4dr", 2009, "BMW 335i (E90)", "M Sport Saloon"),
+    ("BMW 3 Series 3.0 335i SE Touring 5dr", 2008, "BMW 335i (E90)", "Touring"),
+    ("BMW 3 Series 335i E90 M Sport", 2012, "BMW 335i (E90)", "M Sport Saloon"),
+    ("BMW 3 Series 335i M Sport", 2012, "BMW 335i (F30)", "M Sport Saloon"),   # 2012 with no chassis code: F30
+    ("BMW 3 Series 335i M Sport Coupe", 2009, cars.OTHER, None),               # E92
+    ("BMW 3 Series 335i M Sport DCT 2dr", 2010, cars.OTHER, None),
+    ("BMW 3 Series 335i Convertible", 2008, cars.OTHER, None),                 # E93
+    ("BMW 3 Series 335d M Sport", 2009, cars.OTHER, None),
+])
+def test_e90_335i(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_search_can_keep_several_cars(tmp_path):
+    page = "<html><body><ul>" + lot("2009-bmw-335i", "2009 BMW 335i M Sport - 69,000 Miles", 10995) + \
+        lot("2014-bmw-335i", "2014 BMW 335i M Sport - 41,000 Miles", 14000) + \
+        lot("2009-bmw-335i-coupe", "2009 BMW 335i Coupe - 80,000 Miles", 8000) + "</ul></body></html>"
+    cfg = config.from_dict({
+        "database": str(tmp_path / "cars.db"),
+        "sites": {"collectingcars": {"terms": "allowed"}},
+        "searches": [{"name": "cc-335i", "site": "collectingcars", "query": "335i",
+                      "car": ["BMW 335i (F30)", "BMW 335i (E90)"]}],
+        "alerts": {"channel": "none"},
+    })
+    conn = db.connect(cfg.database)
+    run_site(conn, cfg, "collectingcars", cfg.searches, FakeFetcher({CC_URL: page}))
+    assert sorted(r[0] for r in conn.execute("SELECT site_listing_id FROM listings")) == ["2009-bmw-335i", "2014-bmw-335i"]
+    with pytest.raises(config.ConfigError, match="isn't a known car"):
+        config.from_dict({"sites": {"collectingcars": {"terms": "allowed"}},
+                          "searches": [{"name": "x", "site": "collectingcars", "car": ["BMW 335i (F30)", "Ford Escort"]}]})
