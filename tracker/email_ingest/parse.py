@@ -6,12 +6,18 @@ listing pages (or at a click-tracking redirect to them), which robots.txt blocks
 Each car in an alert is found by its listing link: the link (after undoing any URL encoding a click
 tracker adds) contains /car-details/<id>. The card around the link is the largest block that holds no
 other car's link, and the car's details are read from that block's text.
+
+Since late 2026 Autotrader's saved-search emails ("Brand-new adverts that match your saved search") send every
+link through an opaque click tracker (clicks.autotrader.co.uk/f/a/...), so no listing ID is in the email at all.
+For those, each car is found by a link whose text starts with a car make and is followed by a price, and the
+car is keyed by its photo's file hash on m.atcdn.co.uk (the same car keeps the same photo across emails).
 """
 from __future__ import annotations
 
 import email
 import email.policy
 import hashlib
+from html import unescape
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -27,6 +33,13 @@ from ..sites.autotrader import MULTI_WORD_MAKES, split_title
 from ..sites.base import CarRecord
 
 CANONICAL = "https://www.autotrader.co.uk/car-details/{}"
+# Car photo on Autotrader's image CDN: .../a/media/{resize}/<hash>.jpg or .../a/media/w480h360/<hash>.jpg
+MEDIA_RE = re.compile(r"atcdn\.co\.uk/a/media/(?:[^/?#]+/)*?([0-9a-f]{16,})", re.I)
+# "Aston Martin DB9 5.9 Coupe 2dr ..." splits before the engine size into title and subtitle.
+ENGINE_SPLIT = re.compile(r"\s(?=\d\.\d\b)")
+# Where a car's card ends in the newer emails.
+CARD_END = re.compile(r"^(?:view\s+advert|view\s+car|button:|save)\b", re.I)
+NO_ID_PREFIX = "email-"
 
 # "was £36,995", "previously £36,995"
 WAS_RE = re.compile(r"\b(?:was|previously|from)\s*:?\s*£\s?(\d{1,3}(?:,\d{3})+|\d+)", re.I)
@@ -180,7 +193,85 @@ def cars_from_html(html: str) -> list[AlertCar]:
     for lid, anchors in links.items():
         card = _card_for(anchors, set(links) - {lid})
         cars.append(_car_from_block(lid, card, anchors))
+    return cars or _cars_without_ids(soup)
+
+
+def _cars_without_ids(soup: BeautifulSoup) -> list[AlertCar]:
+    """Cars in an email whose links carry no listing ID (see the module docstring)."""
+    body = soup.body or soup
+    segs = _segments(body)
+    items: list[tuple[str, Tag, str]] = []  # title links and car photos, in document order
+    for el in body.find_all(["a", "img"]):
+        if el.name == "a" and el.get("href"):
+            t = " ".join(el.get_text(" ", strip=True).split())
+            if t and "£" not in t and len(t) <= 160 and _starts_with_make(t):
+                items.append(("title", el, t))
+        elif el.name == "img":
+            m = MEDIA_RE.search(el.get("src") or "")
+            if m:
+                items.append(("photo", el, m.group(1).lower()))
+
+    # Each title's card: the text after it up to "View advert" or the next title. A link to the saved search
+    # ("aston martin db9") also starts with a make, but has no price in its card, so it is left out.
+    titles = [i for i, it in enumerate(items) if it[0] == "title"]
+    pos, found = 0, []
+    for i in titles:
+        text = items[i][2]
+        try:
+            at_seg = segs.index(text, pos)
+        except ValueError:
+            continue
+        pos = at_seg + 1
+        found.append((i, at_seg))
+    accepted = []
+    for k, (i, at_seg) in enumerate(found):
+        stop = found[k + 1][1] if k + 1 < len(found) else len(segs)
+        block = []
+        for seg in segs[at_seg + 1:min(stop, at_seg + 15)]:
+            if CARD_END.match(seg):
+                break
+            block.append(seg)
+        joined = " | ".join(block)
+        price, was = _prices(joined)
+        if price is None:
+            continue
+        accepted.append((i, block, joined, price, was))
+
+    keep = {i for i, *_ in accepted}
+    cars, seen = [], set()
+    for i, block, joined, price, was in accepted:
+        full = items[i][2]
+        photo = _photo_for(items, i, keep)
+        title, subtitle = _split_full_title(full)
+        miles_m = at.MILES_RE.search(joined)
+        key = photo or hashlib.sha1(f"{full}|{miles_m.group(1) if miles_m else ''}".encode()).hexdigest()
+        lid = NO_ID_PREFIX + key[:20]
+        if lid in seen:
+            continue
+        seen.add(lid)
+        link = items[i][1].get("href")
+        # The year is never in these cards; only look for one in the title, so a price like £2,015 isn't read as it.
+        rec = _record(lid, f"{full} | {joined}", title, subtitle, price, url=link, year_text=full)
+        rec.raw["listing_id_from"] = "photo" if photo else "title+mileage"
+        cars.append(AlertCar(record=rec, was_price_gbp=was, link=link, text=f"{full} | {joined}"))
     return cars
+
+
+def _split_full_title(full: str) -> tuple[str, str | None]:
+    parts = ENGINE_SPLIT.split(full, maxsplit=1)
+    return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else None)
+
+
+def _photo_for(items: list[tuple[str, Tag, str]], i: int, titles: set[int]) -> str | None:
+    """The car photo nearest a title: the closest one before it, else after it, without crossing another car."""
+    for rng in (range(i - 1, -1, -1), range(i + 1, len(items))):
+        for j in rng:
+            kind = items[j][0]
+            if kind == "title" and j in titles:
+                break
+            if kind == "photo":
+                return items[j][2]
+    return None
 
 
 def _ids_in(el: Tag) -> set[str]:
@@ -269,8 +360,9 @@ def _prices(text: str) -> tuple[int | None, int | None]:
     return price, was
 
 
-def _record(lid: str, text: str, title: str | None, subtitle: str | None, price: int | None) -> CarRecord:
-    year_m = at.YEAR_RE.search(text)
+def _record(lid: str, text: str, title: str | None, subtitle: str | None, price: int | None,
+            url: str | None = None, year_text: str | None = None) -> CarRecord:
+    year_m = at.YEAR_RE.search(text if year_text is None else year_text)
     miles_m = at.MILES_RE.search(text)
     fuel_m = at.FUEL_RE.search(text)
     fuel = next((f for f in at.FUEL_TYPES if fuel_m and f.lower() == fuel_m.group(1).lower()), None)
@@ -279,7 +371,7 @@ def _record(lid: str, text: str, title: str | None, subtitle: str | None, price:
     return CarRecord(
         site="autotrader",
         site_listing_id=lid,
-        url=CANONICAL.format(lid),
+        url=url or CANONICAL.format(lid),
         title=title,
         subtitle=subtitle,
         make=make,
@@ -298,7 +390,7 @@ def _record(lid: str, text: str, title: str | None, subtitle: str | None, price:
 
 def cars_from_text(text: str) -> list[AlertCar]:
     """Fallback for a plain-text alert: each listing link ends the block of lines that describe it."""
-    lines = [" ".join(line.split()) for line in text.splitlines()]
+    lines = [" ".join(unescape(line).split()) for line in text.splitlines()]
     cars, block, seen = [], [], set()
     for line in lines:
         urls = re.findall(r"https?://\S+", line)
