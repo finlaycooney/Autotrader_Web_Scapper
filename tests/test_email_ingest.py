@@ -166,3 +166,35 @@ def test_gmail_api_mailbox_reads_raw_messages(tmp_path, monkeypatch):
     box = GmailApiMailbox(cfg.email, tmp_path)
     monkeypatch.setattr(box, "_service", lambda: Service())
     assert list(box.messages(7)) == [raw]
+
+
+def test_parse_alert_without_listing_ids():
+    """Autotrader's newer emails send every link through an opaque click tracker; cars are keyed by photo."""
+    a = parse_alert(read("no_ids/new_ads.eml"))
+    assert a.sender == "comms@service.autotrader.co.uk" and not a.price_alert
+    assert len(a.cars) == 2  # not the saved-search links, not the £199-a-month promo
+    coupe, volante = (c.record for c in a.cars)
+    assert coupe.site_listing_id == "email-3413590d2eae4c1f9a7b"
+    assert (coupe.title, coupe.make, coupe.model) == ("Aston Martin DB9", "Aston Martin", "DB9")
+    assert coupe.subtitle == "5.9 Coupe 2dr Petrol Manual (421 g/km, 450 bhp)"
+    assert (coupe.price_gbp, coupe.mileage, coupe.fuel, coupe.year) == (36975, 19552, "Petrol", None)
+    assert coupe.url.startswith("https://clicks.autotrader.co.uk/f/a/ttl1")
+    assert coupe.raw["listing_id_from"] == "photo"
+    assert volante.site_listing_id == "email-9be1d0c4a3f24e5b8c7d"
+    assert (volante.subtitle, volante.price_gbp, volante.mileage) == ("5.9 Volante Seq 2dr (EU4)", 42850, 16922)
+
+
+def test_alert_without_photo_is_keyed_by_title_and_mileage():
+    raw = read("no_ids/new_ads.eml").replace(b"m.atcdn.co.uk/a/media", b"example.com/x")
+    first = [c.record.site_listing_id for c in parse_alert(raw).cars]
+    assert len(first) == 2 and all(i.startswith("email-") for i in first) and first[0] != first[1]
+    cheaper = raw.replace(b"36,975", b"35,000")
+    assert [c.record.site_listing_id for c in parse_alert(cheaper).cars] == first  # price isn't part of the key
+
+
+def test_ingest_alert_without_listing_ids(setup):
+    cfg, conn = setup
+    res = ingest(conn, cfg, FilesMailbox([EMAILS / "no_ids" / "new_ads.eml"]))
+    assert (res.emails, res.cars, res.new, res.no_cars) == (1, 2, 2, [])
+    rows = conn.execute("SELECT site_listing_id, title, last_price FROM listings ORDER BY last_price").fetchall()
+    assert [(r["title"], r["last_price"]) for r in rows] == [("Aston Martin DB9", 36975), ("Aston Martin DB9", 42850)]

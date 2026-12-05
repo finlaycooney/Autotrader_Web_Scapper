@@ -189,6 +189,8 @@ You can also test on saved emails: `python -m tracker email --file path/to/alert
 
 What emails can't give you: a car only gets a new price point when Autotrader emails about it, so the history is as detailed as the alerts. Emails don't say when a car is sold, so email-only cars stay "for sale" in the dashboard; check the "last seen" date. Fields an alert doesn't show (often service history, owners, write-off category, registration) stay blank.
 
+Autotrader's current "Brand-new adverts that match your saved search" emails send every link through a click tracker, so they carry no listing ID, and their cards show only the title, price, mileage, gearbox and fuel (no year, location or seller). The tracker keys each of those cars by its photo (the same car keeps the same photo in later emails, so its price history still builds up), or by title and mileage when there's no photo. Its link in the dashboard is the email's tracker link, which may stop working after a while. These cars aren't matched up with the same car captured by the browser extension, so a car can appear once from each.
+
 ### Run it every day
 
 The computer needs to be on at the scheduled time.
