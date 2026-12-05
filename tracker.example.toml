@@ -234,6 +234,16 @@ url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=
 max_pages = 16
 alert_new = true
 
+# The E90-era 335i (E90 saloon, E91 Touring): petrol "3 Series E90 [05-12]", model-id=257 (82 cars on 2026-12-05,
+# about 6 pages). Coupes and convertibles in it are dropped by the car rules.
+[[searches]]
+name = "pistonheads-335i-e90"
+site = "pistonheads"
+car = "BMW 335i (E90)"
+url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=17&model-id=257"
+max_pages = 8
+alert_new = true
+
 [[searches]]
 name = "pistonheads-alpina-b3"
 site = "pistonheads"
@@ -328,7 +338,7 @@ name = "theaa-335i"
 site = "theaa"
 make = "BMW"
 model = "3 Series 335"     # /used-cars/bmw/3-series/335
-car = "BMW 335i (F30)"
+car = ["BMW 335i (F30)", "BMW 335i (E90)"]   # both generations; each car is filed under its own
 max_pages = 1
 alert_new = true
 

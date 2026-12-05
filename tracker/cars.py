@@ -128,6 +128,22 @@ DEFAULT_CARS = [
         bodies={"Touring": r"\b(touring|estate|f31)\b", "GT": r"\b(gran\s?turismo|gt|f34)\b"},
         default_body="Saloon",
     ),
+    # E90-era 335i: the E90 saloon and E91 Touring with the N54 (2006-2010) or N55 (2010-2012) straight six. Fin
+    # added these on 2026-12-04 after looking at a 2009 E90. Coupes (E92) and convertibles (E93) are left out, as are
+    # the 335d, hybrids and Alpinas. A 2012 car is filed as an F30 unless its title says E90/E91.
+    Car(
+        name="BMW 335i (E90)",
+        match=["335i", r"\b335\b(?!\s*d)"],
+        exclude=["335d", "coupe", "convertible", "cabrio", r"\b2\s?dr\b", r"\b2[\s-]door\b", "activehybrid",
+                 "active hybrid", "hybrid", "alpina", r"\be9[23]\b", r"\bf3[0-6]\b", r"\bg2[01]\b", "diesel",
+                 "gran turismo", r"\bgt\b", r"\b(?:3[1-4][0-9]|m?1[2-4]0)(?!5)[id]\b(?<!335i)"],
+        year_from=2006,
+        year_to=2012,
+        engine_cc=[2975, 2985],  # N54 and N55 are both 2979 cc
+        variants={"M Sport": r"\bm\s?sport\b"},
+        bodies={"Touring": r"\b(touring|estate|e91)\b"},
+        default_body="Saloon",
+    ),
     # Alpina B3 and D3, every generation up to the F30/F31 (Fin, 2026-12-04: the older ones too, not the newer G20).
     # E36 B3 (1993-99), E46 B3/B3 S and D3 (1999-2006), E90-E93 B3 Biturbo/B3 S/GT3 and D3 (2005-2012), F30/F31
     # B3 Biturbo/B3 S and D3 Biturbo (2013-2019). The G20/G21 B3 and D3 S came in late 2019, so they're ruled out
