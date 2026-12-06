@@ -117,6 +117,12 @@ def reference_only(alias: str = "l") -> str:
             f"AND COALESCE(json_extract(rq.config, '$.reference'), 0) = 0))")
 
 
+def page_loads_since(conn: sqlite3.Connection, site: str, since: str) -> int:
+    """Pages a site has loaded in runs that started at or after `since` (an ISO time), for daily budgets."""
+    row = conn.execute("SELECT COALESCE(SUM(page_loads), 0) FROM runs WHERE site = ? AND started_at >= ?", (site, since)).fetchone()
+    return int(row[0])
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
@@ -125,8 +131,11 @@ def connect(path: Path | str) -> sqlite3.Connection:
     path = Path(path)
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    # Sites can run in parallel threads, each with its own connection: writers wait for each other (up to 60 s)
+    # instead of failing with "database is locked".
+    conn = sqlite3.connect(str(path), timeout=60)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 60000")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")  # lets the dashboard read while a run writes
     conn.executescript(SCHEMA)

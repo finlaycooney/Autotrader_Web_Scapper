@@ -59,6 +59,9 @@ class SiteRules:
     delay: float = 6.0
     jitter: float = 4.0
     max_page_loads: int = 300
+    # Most pages in any 24 hours across all runs (0: no daily limit). Lets the tracker run often, each run taking
+    # what's left of the day's allowance, so the total a site sees stays what you chose.
+    daily_page_loads: int = 0
     max_retries: int = 3
     allow_details: bool = True
     # Read robots.txt in the tracker's browser when plain HTTP gets a bot checkpoint instead (Cazoo). Set by the

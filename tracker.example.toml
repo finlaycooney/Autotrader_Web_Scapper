@@ -27,6 +27,7 @@ terms = "allowed"
 delay = 8                  # robots.txt asks for at least 1 second
 jitter = 4
 max_page_loads = 30
+# Cloudflare allows about one search per run here, so keep its searches to every_hours = 24 when running hourly.
 
 [sites.carandclassic]
 terms = "allowed"          # robots.txt answers 403 behind a bot check (2026-11-29), so nothing on this site is loaded
@@ -107,6 +108,23 @@ ntfy_topic = ""            # for channel = "ntfy": pick a long random name and s
 email_to = ""              # for channel = "email": also set TRACKER_SMTP_HOST/PORT/USER/PASSWORD
 
 # Deal score (Market page, `python -m tracker deals`, and "Good deal" alerts). Every line is optional.
+# Collecting more often. Run `python -m tracker run` every hour (scripts/macos/collect-agent.sh sets that up on a Mac);
+# each run reads only what's due. On a search: every_hours = N (or every_days = N) for full reads, and
+# quick_every_hours = N for quick checks in between, which read the newest adverts and stop at the first page with
+# no new cars (quick_url: a copy of the search sorted newest first, if the site offers that; quick_max_pages, 3).
+# On a site: daily_page_loads caps the pages it sees in any 24 hours across all runs (0: no cap).
+[schedule]
+parallel_sites = 3          # sites read at the same time, each in its own browser and at its own pace
+default_every_hours = 0     # searches with no every_hours/every_days run on every run; 20 = about once a day
+watch_every_hours = 0       # how often watched cars' advert pages are checked (0: every run)
+
+# A gzipped copy of every page and API answer, so parsers can be fixed and re-run without loading the site again.
+# Roughly 50-100 KB a page. Old days are deleted after keep_days.
+[archive]
+enabled = false
+path = "data/raw"
+keep_days = 30
+
 [deals]
 # alert = true              # send a "Good deal" alert after each run (even if [alerts] events doesn't list good_deal)
 # alert_min_gbp = 1000      # ... when a car scores at least this many pounds under its fair price
