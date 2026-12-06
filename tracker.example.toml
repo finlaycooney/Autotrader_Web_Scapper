@@ -482,7 +482,82 @@ stage = "sold"
 car = "Audi S4 (B8)"
 max_pages = 3
 
-# The tracked cars. These five are built in (tracker/cars.py); a [[cars]] entry with the same name changes
+# ---------------------------------------------------------------- Mazda MX-5 NC (2026-12-06)
+# The third-generation MX-5, 2005-2015, 1.8 and 2.0, soft top and Roadster Coupe (folding hardtop). Where a site files
+# the NC on its own (PistonHeads, Parkers, Classic Trader) the search reads just that; elsewhere it reads every MX-5
+# and the car rules keep the NCs.
+
+# PistonHeads: "MX-5 Mk3" (make-id=34, model-id=415: 101 cars on 2026-12-06, about 6 pages).
+[[searches]]
+name = "pistonheads-mx5-nc"
+site = "pistonheads"
+car = "Mazda MX-5 (NC)"
+url = "https://www.pistonheads.com/buy/search?make-id=34&model-id=415"
+max_pages = 8
+alert_new = true
+
+# Parkers files the NC as "Mazda MX-5 Convertible (05 - 15)", soft top and Roadster Coupe on one page ("has 86 for
+# sale" on 2026-12-06, 12 shown, so the run never counts as complete).
+[[searches]]
+name = "parkers-mx5-nc"
+site = "parkers"
+car = "Mazda MX-5 (NC)"
+url = "https://www.parkers.co.uk/mazda/mx-5/convertible-2005/for-sale/"
+max_pages = 1
+alert_new = true
+
+# AA Cars: the latest few MX-5s of any generation (/used-cars/mazda/mx-5; robots.txt allows model pages).
+[[searches]]
+name = "theaa-mx5"
+site = "theaa"
+make = "Mazda"
+model = "MX-5"             # /used-cars/mazda/mx-5
+car = "Mazda MX-5 (NC)"
+max_pages = 1
+alert_new = true
+
+# Classic Trader has an NC page (/uk/cars/search/mazda/mx-5/nc; 26 MX-5s of all generations on 2026-12-06).
+[[searches]]
+name = "classictrader-mx5-nc"
+site = "classictrader"
+make = "Mazda"
+model = "MX-5"
+generation = "NC"
+car = "Mazda MX-5 (NC)"
+max_pages = 2
+alert_new = true
+
+# Cazoo: one page, /cars/mazda/mx-5/ (allowed by robots.txt: two levels under /cars/, no query string). Not opened
+# from the cloud; it runs only in the daily run on Fin's Mac.
+[[searches]]
+name = "cazoo-mx5"
+site = "cazoo"
+make = "Mazda"
+model = "MX-5"
+car = "Mazda MX-5 (NC)"
+max_pages = 1
+alert_new = true
+
+# Collecting Cars: off for the same Cloudflare reason as the BMW and Audi searches.
+[[searches]]
+name = "collectingcars-mx5-live"
+enabled = false
+site = "collectingcars"
+query = "mazda mx-5"
+car = "Mazda MX-5 (NC)"
+max_pages = 2
+alert_new = true
+
+[[searches]]
+name = "collectingcars-mx5-sold"
+enabled = false
+site = "collectingcars"
+query = "mazda mx-5"
+stage = "sold"
+car = "Mazda MX-5 (NC)"
+max_pages = 3
+
+# The tracked cars. These six are built in (tracker/cars.py); a [[cars]] entry with the same name changes
 # just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;
 # anything with regex characters is a regex.
 # [[cars]]

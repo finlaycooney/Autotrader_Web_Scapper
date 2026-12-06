@@ -3,7 +3,7 @@
 Each car has words its adverts must mention (`match`), words that rule an advert out (`exclude`), a range of
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
 B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
-Audi S4).
+Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -180,6 +180,26 @@ DEFAULT_CARS = [
         generations=[
             {"label": "B8", "match": r"\bb8\b(?!\.5)", "year_from": 2009, "year_to": 2011},
             {"label": "B8.5", "match": r"\bb8\.5\b", "year_from": 2012, "year_to": 2016},
+        ],
+    ),
+    # Mazda MX-5 NC (the third generation, "Mk3"): 2005-2015, 1.8 and 2.0, soft-top Roadster and the folding-hardtop
+    # Roadster Coupe (RC) (Fin, 2026-12-06). NC1 to late 2008, the NC2 facelift ("Mk3.5") from 2009, the NC3 ("Mk3.75")
+    # from late 2012. The NA/NB (1.6 and 1.8, to 2005) and the ND (1.5 and 2.0 SKYACTIV, and the RF, from late 2015)
+    # are ruled out by name where the title says so, otherwise by year. Parkers files every NC as "MX-5 Convertible",
+    # so "convertible" can't mark the soft top; PistonHeads tags the RC "Coupe" and the soft top "Convertible".
+    Car(
+        name="Mazda MX-5 (NC)",
+        match=["mx-5", "mx5", r"\bmx\s5\b"],
+        exclude=[r"\bn[abd]\d?\b", r"\bmk\s?[124]\b", r"\bmark\s?[124]\b", "1.5", "1.6", "skyactiv", "rf", "eunos",
+                 r"\bse-?l\b", r"\bsport\s?nav\b", "launch edition"],  # ND-only trims (the NC3 has Sport Tech Nav)
+        year_from=2005,
+        year_to=2015,
+        bodies={"Roadster Coupe": r"\b(roadster\s?coupe|coupe|rc|prht|power\s?retractable|retractable\s?hard\s?top)\b"},
+        default_body="Roadster",
+        generations=[
+            {"label": "NC1", "match": r"\bnc\s?1\b", "year_from": 2005, "year_to": 2008},
+            {"label": "NC2", "match": r"\b(nc\s?2|mk\s?3\.5)\b", "year_from": 2009, "year_to": 2012},
+            {"label": "NC3", "match": r"\b(nc\s?3|mk\s?3\.75)\b", "year_from": 2013, "year_to": 2015},
         ],
     ),
 ]
