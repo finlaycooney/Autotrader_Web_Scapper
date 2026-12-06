@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import alerts, config as config_mod, db
 from .fetcher import BrowserFetcher, RobotsRefused
-from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, sync_watchlist
+from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, searches_this_run, sync_watchlist
 
 
 def main(argv=None) -> int:
@@ -193,7 +193,12 @@ def cmd_run(conn, cfg, args) -> int:
             browser["headless"] = False
         fetcher = BrowserFetcher(rules, browser)
         try:
-            result = run_site(conn, cfg, site, [s for s in searches if s["site"] == site], fetcher)
+            site_searches = [s for s in searches if s["site"] == site]
+            if not args.search and rules.searches_per_run:
+                site_searches = searches_this_run(site_searches, rules.searches_per_run)
+                logging.info("%s: %s search(es) per run; today: %s", site, rules.searches_per_run,
+                             ", ".join(s["name"] for s in site_searches))
+            result = run_site(conn, cfg, site, site_searches, fetcher)
         except TermsNotAllowed as e:
             logging.error("%s", e)
             worst = max(worst, TERMS)

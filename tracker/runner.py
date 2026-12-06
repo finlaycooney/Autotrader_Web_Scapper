@@ -443,6 +443,19 @@ def car_accepts(car, rec: CarRecord, search: dict) -> bool:
     return car.accepts(texts, rec.year, check_match=search.get("match_title", True), engine_cc=rec.raw.get("engine_cc"))
 
 
+def searches_this_run(searches: list[dict], per_run: int, day: int | None = None) -> list[dict]:
+    """The searches to run today when a site allows only `per_run` of them per run (0 = all).
+
+    They're taken in turn by date, so with 5 searches and per_run = 1 each one runs every 5th day. No state is
+    kept: the day number (days since 1 Jan year 1) picks the starting search.
+    """
+    if per_run <= 0 or len(searches) <= per_run:
+        return list(searches)
+    day = datetime.now().date().toordinal() if day is None else day
+    start = (day * per_run) % len(searches)
+    return [searches[(start + i) % len(searches)] for i in range(per_run)]
+
+
 def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:
     """Run the given searches on one site, then the watchlist checks. Stops the site on a block or layout change."""
     result = RunResult(site)

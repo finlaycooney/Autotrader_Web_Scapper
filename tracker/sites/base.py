@@ -64,6 +64,9 @@ class SiteRules:
     # Read robots.txt in the tracker's browser when plain HTTP gets a bot checkpoint instead (Cazoo). Set by the
     # site's adapter; see tracker/robots.py.
     robots_in_browser: bool = False
+    # Run at most this many of the site's searches per `python -m tracker run`, taking them in turn day by day
+    # (0 = all). For sites that bot-check after a page or two (CarGurus). Searches named with --search always run.
+    searches_per_run: int = 0
 
     @property
     def terms_ok(self) -> bool:

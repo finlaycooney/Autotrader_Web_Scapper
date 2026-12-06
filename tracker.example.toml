@@ -83,6 +83,18 @@ jitter = 4
 max_page_loads = 20
 allow_details = false      # robots.txt disallows /cars-for-sale/
 
+# CarGurus UK: approved by Fin on 2026-12-06 after checking its terms, on condition that robots.txt is obeyed.
+# robots.txt blocks advert pages (/details) and page 2 onwards of every list page (?page=), so a search reads page 1
+# of one list page (24 cars at most). CarGurus shows a "Verification Required" bot check after about one page, so
+# each run reads ONE CarGurus search, taking them in turn day by day. The tracker stops if the check appears.
+[sites.cargurus]
+terms = "allowed"
+delay = 10
+jitter = 5
+max_page_loads = 3         # robots.txt (read in the browser) + one results page
+allow_details = false      # robots.txt disallows /details
+searches_per_run = 1
+
 [browser]
 name = "firefox"           # or "chrome"
 headless = true
@@ -659,6 +671,44 @@ query = "mazda rx-8"
 stage = "sold"
 car = "Mazda RX-8"
 max_pages = 3
+
+# CarGurus: page 1 of a model's list page (path = the /Cars/l-... address; the -dNNNN at the end is CarGurus's model
+# id, used as model_id to drop other models' cars). One search per run, in turn, so with 4 searches each car is read every 4th day.
+# No 335i search: CarGurus has no 335i or F30/E90 list page, and page 1 of the whole 3 Series is ~24 of thousands.
+[[searches]]
+name = "cargurus-db9"
+site = "cargurus"
+path = "/Cars/l-Used-Aston-Martin-DB9-d2870"
+model_id = "d2870"
+car = "Aston Martin DB9"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cargurus-audi-s4"
+site = "cargurus"
+path = "/Cars/l-Used-Audi-S4-d2843"      # every S4 generation; the car rules keep B8/B8.5s
+model_id = "d2843"
+car = "Audi S4 (B8)"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cargurus-alpina-b3"
+site = "cargurus"
+path = "/Cars/l-Used-BMW-Alpina-B3-d6190"
+car = "Alpina B3/D3"
+max_pages = 1
+alert_new = true
+
+# MX-5 NC: CarGurus has a list page for exactly this generation (2005-2014; the car rules handle 2015 cars).
+[[searches]]
+name = "cargurus-mx5-nc"
+site = "cargurus"
+path = "/Cars/l-Used-Mazda-MX-5-2005-2014-mg160"
+car = "Mazda MX-5 (NC)"
+max_pages = 1
+alert_new = true
 
 # The tracked cars. These eight are built in (tracker/cars.py); a [[cars]] entry with the same name changes
 # just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;
