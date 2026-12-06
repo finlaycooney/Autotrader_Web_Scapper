@@ -423,22 +423,37 @@ def _per_car(cars: pd.DataFrame) -> pd.DataFrame:
     return d.sort_values("price").drop_duplicates("vehicle_id")
 
 
-def _design(d: pd.DataFrame, year0: float, mileage: bool, volante: bool):
+def _versions(d: pd.DataFrame) -> list[str]:
+    """Versions (the `body` column: Coupe/Volante for a DB9, 'NC2 Roadster Coupe' for an MX-5, 'B3 F30' for an Alpina)
+    that get their own term in the model. Each needs 2+ cars; the most common is the baseline the others are compared
+    with, and rarer ones are pooled with it. The rarest are dropped until the model has enough cars per term."""
+    counts = d["body"].fillna("").value_counts()
+    named = [v for v, n in counts.items() if n >= 2]
+    if len(named) < 2:
+        return []
+    others = named[1:]
+    while others and len(d) < max(MIN_FIT, 2 + 1 + len(others) + 3):  # intercept, year, mileage, versions, + 3 spare
+        others.pop()
+    return others
+
+
+def _design(d: pd.DataFrame, year0: float, mileage: bool, versions: list[str]):
     import numpy as np
 
     cols = [np.ones(len(d)), d["year"].to_numpy(float) - year0]
-    if volante:
-        cols.append((d["body"] == "Volante").to_numpy(float))
+    body = d["body"].fillna("")
+    for v in versions:
+        cols.append((body == v).to_numpy(float))
     if mileage:
         cols.append(d["mileage"].to_numpy(float) / 10000.0)
     return np.column_stack(cols)
 
 
-def _fit_one(d: pd.DataFrame, year0: float, mileage: bool, volante: bool):
+def _fit_one(d: pd.DataFrame, year0: float, mileage: bool, versions: list[str]):
     """Least squares on log price. Returns per-car leave-one-out expected log price, its band half-width, s and R²."""
     import numpy as np
 
-    X = _design(d, year0, mileage, volante)
+    X = _design(d, year0, mileage, versions)
     y = np.log(d["price"].to_numpy(float))
     n, p = X.shape
     if n < max(MIN_FIT, p + 3):
@@ -456,11 +471,11 @@ def _fit_one(d: pd.DataFrame, year0: float, mileage: bool, volante: bool):
 
 
 def expected_prices(cars: pd.DataFrame) -> Fit | None:
-    """How far each car's asking price sits from what similar cars ask, allowing for year, Coupe/Volante and mileage.
+    """How far each car's asking price sits from what similar cars ask, allowing for year, version and mileage.
 
     A straight line on log price, so each extra year or 10k miles moves the price by a percentage. Each car is left out
     of its own fit, so a car can't make itself look fairly priced. Mileage is used where enough cars have it; cars
-    without it get the year and body model.
+    without it get the year and version model. Versions are the car's own split (see _versions).
     """
     import numpy as np
 
@@ -468,19 +483,19 @@ def expected_prices(cars: pd.DataFrame) -> Fit | None:
     if len(d) < MIN_FIT:
         return None
     year0 = float(d["year"].median())
-    volante = (d["body"] == "Volante").sum() >= 2 and (d["body"] == "Coupe").sum() >= 2
-    base = _fit_one(d, year0, mileage=False, volante=volante)
+    versions = _versions(d)
+    base = _fit_one(d, year0, mileage=False, versions=versions)
     if base is None:
         return None
     out = d.copy()
-    out["expected_log"], out["band"], out["model"] = base["expected"], base["band"], "year and body"
-    main, terms = base, ["year"] + (["Coupe or Volante"] if volante else [])
+    out["expected_log"], out["band"], out["model"] = base["expected"], base["band"], "year and version"
+    main, terms = base, ["year"] + ([_version_term(d, versions)] if versions else [])
     known = d.dropna(subset=["mileage"])
-    rich = _fit_one(known, year0, mileage=True, volante=volante) if len(known) >= MILEAGE_MIN else None
+    rich = _fit_one(known, year0, mileage=True, versions=[v for v in versions if (known["body"] == v).any()]) if len(known) >= MILEAGE_MIN else None
     if rich is not None:
         out.loc[known.index, "expected_log"] = rich["expected"]
         out.loc[known.index, "band"] = rich["band"]
-        out.loc[known.index, "model"] = "year, body and mileage"
+        out.loc[known.index, "model"] = "year, version and mileage"
         terms.append("mileage")
         if rich["n"] >= base["n"] * 0.5:
             main = rich
@@ -489,8 +504,15 @@ def expected_prices(cars: pd.DataFrame) -> Fit | None:
     out["gap_pct"] = np.expm1(out["gap"]) * 100
     out["lo_pct"] = np.expm1(out["gap"] - out["band"]) * 100
     out["hi_pct"] = np.expm1(out["gap"] + out["band"]) * 100
-    return Fit(cars=out, n=main["n"], terms=terms, with_mileage=int((out["model"] == "year, body and mileage").sum()),
+    return Fit(cars=out, n=main["n"], terms=terms, with_mileage=int((out["model"] == "year, version and mileage").sum()),
                spread_pct=float(np.expm1(main["s"]) * 100), r2=main["r2"])
+
+
+def _version_term(d: pd.DataFrame, versions: list[str]) -> str:
+    """'Coupe or Volante' for a DB9; otherwise 'version (NC1 Roadster, NC2 Roadster Coupe, ...)'."""
+    base = d["body"].fillna("").value_counts().index[0]
+    names = [base] + versions
+    return " or ".join(names) if len(names) == 2 and len(" or ".join(names)) <= 20 else f"version ({', '.join(names)})"
 
 
 def _short_label(r) -> str:
@@ -531,7 +553,7 @@ def price_vs_expected_note(data: ChartData) -> str | None:
     if fit is None:
         return None
     cheap = fit.cars.nsmallest(1, "gap_pct").iloc[0]
-    miles = (f" Mileage is known for {fit.with_mileage} of {len(fit.cars)} cars; the rest are compared on year and body only."
+    miles = (f" Mileage is known for {fit.with_mileage} of {len(fit.cars)} cars; the rest are compared on year and version only."
              if "mileage" in fit.terms and fit.with_mileage < len(fit.cars) else
              "" if "mileage" in fit.terms else f" Too few cars have a mileage (need {MILEAGE_MIN}) to allow for it yet.")
     return (f"Expected price allows for {', '.join(fit.terms)}, fitted on {fit.n} cars (explains {fit.r2:.0%} of the "
@@ -560,7 +582,7 @@ def _t95(df: float) -> float:
 
 
 def premiums(cars: pd.DataFrame) -> pd.DataFrame:
-    """Per factor: how much more cars with it ask than cars without, after allowing for year, body and mileage.
+    """Per factor: how much more cars with it ask than cars without, after allowing for year, version and mileage.
 
     Compares each car's gap from its expected price (see expected_prices), so a newer car with full history doesn't
     count its age as a history premium. Columns: factor, n_with, n_without, known, premium_pct, lo_pct, hi_pct
@@ -619,7 +641,7 @@ def premium_chart(data: ChartData) -> go.Figure | None:
     lim = max(10.0, float(np.nanmax(np.abs(t[["lo_pct", "hi_pct"]].to_numpy()))) * 1.1) if ok.any() else 10.0
     _layout(fig, height=90 * len(t) + 60, legend=False)
     fig.update_layout(
-        xaxis=dict(title="Asking price premium, after allowing for year, body and mileage", ticksuffix="%",
+        xaxis=dict(title="Asking price premium, after allowing for year, version and mileage", ticksuffix="%",
                    gridcolor=GRID, zeroline=False, range=[-lim, lim]),
         yaxis=dict(tickprefix="", showgrid=False),
     )

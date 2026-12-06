@@ -49,6 +49,17 @@ def main(argv=None) -> int:
     e.add_argument("--dry-run", action="store_true", help="Show what the emails contain without saving anything")
     e.add_argument("--no-alerts", action="store_true", help="Record events but don't send them")
 
+    dt = sub.add_parser("details", help="Fill in service history, owners and write-off status for cars already tracked, "
+                                        "by opening their advert pages (once each)")
+    dt.add_argument("--site", help="Only this site. Default: every site whose terms are allowed and allow_details = true")
+    dt.add_argument("--search", help="Only cars found by this saved search")
+    dt.add_argument("--limit", type=int, default=40, help="Most advert pages to open per site (default 40)")
+    dt.add_argument("--show-browser", action="store_true")
+
+    dl = sub.add_parser("deals", help="List the cars for sale with the best deal scores")
+    dl.add_argument("--car", help="Only this tracked car, e.g. \"Aston Martin DB9\"")
+    dl.add_argument("--top", type=int, default=15)
+
     sub.add_parser("status", help="Show what's tracked and the last runs")
     pr = sub.add_parser("probe", help="Load page 1 of a saved search, save the HTML to debug/ and show what was read. Stores nothing")
     pr.add_argument("search", help="Name of a saved search")
@@ -89,6 +100,10 @@ def main(argv=None) -> int:
         return code
     if args.command == "status":
         return cmd_status(conn)
+    if args.command == "details":
+        return cmd_details(conn, cfg, args)
+    if args.command == "deals":
+        return cmd_deals(conn, cfg, args)
     if args.command in ("capture", "import"):
         from . import capture
 
@@ -213,7 +228,15 @@ def cmd_run(conn, cfg, args) -> int:
 
 def send_alerts(conn, cfg) -> None:
     try:
-        sent = alerts.send(conn, cfg.alerts)
+        from . import deals
+
+        found = deals.record_deal_events(conn, cfg)
+        if found:
+            logging.info("%s new good deal(s) found", found)
+    except Exception as e:  # a scoring problem mustn't stop the other alerts
+        logging.exception("Couldn't score deals: %s", e)
+    try:
+        sent = alerts.send(conn, cfg.alerts, cfg.deals)
         logging.info("%s alert(s) sent via %s", sent, cfg.alerts["channel"])
     except Exception as e:  # don't lose the run over a failed notification; events stay unsent for next time
         logging.error("Couldn't send alerts: %s", e)
@@ -283,6 +306,69 @@ def cmd_watch(conn, cfg, args) -> int:
             price = f"£{r['last_price']:,}" if r["last_price"] else "not seen yet"
             target = f", target £{r['target_price']:,}" if r["target_price"] else ""
             print(f"{r['year'] or ''} {r['title'] or ''} | {price} | {r['status']}{target} | {r['url']}")
+    return 0
+
+
+def cmd_details(conn, cfg, args) -> int:
+    from .runner import Tracker
+
+    only = None
+    if args.search:
+        cfg.search(args.search)  # a clear error for a misspelt name
+        only = {r[0] for r in conn.execute(
+            "SELECT ls.listing_id FROM listing_searches ls JOIN searches s ON s.id = ls.search_id WHERE s.name = ?",
+            (args.search,))}
+    sites = [args.site] if args.site else sorted(
+        r[0] for r in conn.execute("SELECT DISTINCT site FROM listings WHERE status = 'active'"))
+    worst = 0
+    for site in sites:
+        rules = cfg.sites.get(site)
+        if rules is None or not rules.terms_ok or not rules.allow_details:
+            why = "not in tracker.toml" if rules is None else (
+                f"terms are '{rules.terms}'" if not rules.terms_ok else "allow_details = false")
+            logging.info("%s: skipped, %s", site, why)
+            continue
+        browser = dict(cfg.browser)
+        if args.show_browser:
+            browser["headless"] = False
+        fetcher = BrowserFetcher(rules, browser)
+        try:
+            read, filled = Tracker(conn, cfg, site, fetcher).backfill_details(args.limit, only)
+            logging.info("%s: read %s advert page(s), %s gained service history, owners or write-off status", site, read, filled)
+        except RobotsRefused as e:
+            logging.error("%s: %s", site, e)
+            worst = max(worst, 1)
+        except Exception as e:
+            logging.exception("%s: stopping after an error: %s", site, e)
+            worst = max(worst, 1)
+        finally:
+            fetcher.close()
+    return worst
+
+
+def cmd_deals(conn, cfg, args) -> int:
+    from . import charts, deals
+
+    market = deals.load_market(conn, cfg.cars)
+    if args.car:
+        market = market[market["car"] == args.car]
+    scored = deals.score(market, deals.load_events(conn), cfg.deals) if not market.empty else None
+    if scored is None or scored.empty:
+        print("No cars for sale to score.")
+        return 0
+    info = market.set_index("id")
+    top = scored.dropna(subset=["score_gbp"]).sort_values("score_gbp", ascending=False).head(args.top)
+    for _, r in top.iterrows():
+        c = info.loc[r["id"]]
+        miles = f"{int(c['mileage']):,} mi" if c["mileage"] == c["mileage"] else "miles ?"
+        print(f"£{int(r['score_gbp']):>7,} ({r['score_pct']:+.0f}%) | {c['name']} ({c['body']}) | £{int(c['price']):,}, "
+              f"fair ~£{int(r['fair']):,} | {miles} | {charts.site_name(c['site'])}"
+              + (f" | {r['flags']}" if r["flags"] else "") + (f" | {'EXCLUDED' if r['excluded'] else ''}" if r["excluded"] else ""))
+    unscored = scored[scored["score_gbp"].isna()]
+    thin = unscored["flags"].str.contains("Too few cars", na=False).sum()
+    if len(unscored):
+        print(f"{len(unscored)} car(s) not scored: {thin} with too few comparable cars for their model, "
+              f"{len(unscored) - thin} with no price or year.")
     return 0
 
 

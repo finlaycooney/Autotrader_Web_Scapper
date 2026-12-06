@@ -123,7 +123,7 @@ class Ingestor:
             self.total.by_car[name] = self.total.by_car.get(name, 0) + n
         if self.send_alerts:
             try:
-                alerts.send(self.conn, self.cfg.alerts)
+                alerts.send(self.conn, self.cfg.alerts, self.cfg.deals)
             except Exception as e:  # events stay in the database; the next run sends them
                 log.error("Couldn't send alerts: %s", e)
         return out

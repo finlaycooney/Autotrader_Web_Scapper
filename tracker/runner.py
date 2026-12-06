@@ -217,9 +217,12 @@ class Tracker:
                 if wanted:
                     records = [r for r in records if any(car_accepts(c, r, search) for c in wanted)]
                 for rec in records:
+                    detailed = False
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
-                        self._fill_details(rec)
+                        detailed = self._fill_details(rec)
                     listing_id, is_new = self.record(rec, run_id, search)
+                    if detailed:
+                        conn.execute("UPDATE listings SET details_checked_at = ? WHERE id = ?", (db.now(), listing_id))
                     conn.execute(
                         "INSERT INTO listing_searches (listing_id, search_id, first_run_id, last_run_id, missed_runs) "
                         "VALUES (?, ?, ?, ?, 0) ON CONFLICT(listing_id, search_id) DO UPDATE SET "
@@ -272,14 +275,67 @@ class Tracker:
             getattr(rec, f) is None for f in ("full_service_history", "write_off_category", "previous_owners", "seller_type")
         )
 
-    def _fill_details(self, rec: CarRecord) -> None:
+    def _fill_details(self, rec: CarRecord) -> bool:
         if not self._may_load(rec.url):
-            return
+            return False
         html = self.fetcher.get(rec.url)
         page = self.adapter.parse_listing(html, self.fetcher.current_url)
         for k, v in page.fields.items():
             if getattr(rec, k, None) is None:
                 setattr(rec, k, v)
+        return True
+
+    def backfill_details(self, limit: int, only_ids: set[int] | None = None) -> tuple[int, int]:
+        """Open the advert page of cars for sale on this site that have no service history, owners or write-off
+        status yet and haven't been checked before, and fill those in. Returns (pages read, cars that gained a field).
+
+        For cars recorded before details = true was set on their search (that only reads pages of new cars)."""
+        if not self.rules.allow_details:
+            log.info("%s: skipping, allow_details = false for this site (usually because robots.txt forbids advert pages).", self.site)
+            return 0, 0
+        rows = self.conn.execute(
+            "SELECT * FROM listings WHERE site = ? AND status = 'active' AND url IS NOT NULL AND details_checked_at IS NULL "
+            "AND full_service_history IS NULL AND previous_owners IS NULL AND write_off_category IS NULL "
+            "ORDER BY last_seen DESC",
+            (self.site,),
+        ).fetchall()
+        if only_ids is not None:
+            rows = [r for r in rows if r["id"] in only_ids]
+        rows = rows[:limit]
+        if not rows:
+            return 0, 0
+        run_id = db.start_run(self.conn, self.site, "(details backfill)")
+        loads_before, code, error, read, filled = self.fetcher.loads, OK, None, 0, 0
+        try:
+            for row in rows:
+                if not self._may_load(row["url"]):
+                    continue
+                html = self.fetcher.get(row["url"])
+                page = self.adapter.parse_listing(html, self.fetcher.current_url)
+                read += 1
+                stamp = db.now()
+                if page.gone:
+                    self.delist(row, "the advert says it's no longer available")
+                else:
+                    fields = {k: v for k, v in page.fields.items() if k in CarRecord.__dataclass_fields__}
+                    rec = CarRecord(site=row["site"], site_listing_id=row["site_listing_id"], url=row["url"],
+                                    price_gbp=page.price_gbp, **fields)
+                    self.record(rec, run_id, None, source="listing_page")
+                    if any(fields.get(k) is not None for k in ("full_service_history", "previous_owners", "write_off_category")):
+                        filled += 1
+                self.conn.execute("UPDATE listings SET details_checked_at = ? WHERE id = ?", (stamp, row["id"]))
+                self.conn.commit()
+        except at.BlockedError as e:
+            code, error = BLOCKED, str(e)
+            raise
+        except Exception as e:
+            code, error = ERRORS, str(e)
+            raise
+        finally:
+            self.conn.commit()
+            db.finish_run(self.conn, run_id, page_loads=self.fetcher.loads - loads_before, listings_seen=read,
+                          complete=int(error is None), exit_code=code, error=error)
+        return read, filled
 
     def _may_load(self, url: str) -> bool:
         """robots.txt check for optional pages (listing pages). Skips the page rather than stopping the run."""
