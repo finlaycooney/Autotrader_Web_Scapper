@@ -84,9 +84,9 @@ def test_example_config_has_the_new_cars():
     assert by_car["BMW 335i (F30)"] == ["pistonheads-335i", "theaa-335i"]
     assert by_car["BMW 335i (E90)"] == ["pistonheads-335i-e90", "theaa-335i"]
     assert by_car["Audi S4 (B8)"] == ["pistonheads-audi-s4", "parkers-audi-s4", "theaa-audi-s4", "classictrader-audi-s4",
-                                      "cazoo-audi-s4"]  # the Collecting Cars ones are off
+                                      "cazoo-audi-s4", "cargurus-audi-s4"]  # the Collecting Cars ones are off
     assert by_car["Mazda MX-5 (NC)"] == ["pistonheads-mx5-nc", "parkers-mx5-nc", "theaa-mx5", "classictrader-mx5-nc",
-                                         "cazoo-mx5"]
+                                         "cazoo-mx5", "cargurus-mx5-nc"]
     assert by_car["Mazda RX-8"] == ["pistonheads-rx8", "parkers-rx8", "theaa-rx8", "cazoo-rx8"]
     assert by_car["Mazda MX-5 (NB)"] == ["pistonheads-mx5-nb", "parkers-mx5-nb", "theaa-mx5", "classictrader-mx5-nb",
                                          "cazoo-mx5"]

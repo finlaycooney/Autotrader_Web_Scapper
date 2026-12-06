@@ -239,6 +239,7 @@ The computer needs to be on at the scheduled time.
 | AA Cars | `theaa` | Model pages (`/used-cars/bmw/alpina`, `/used-cars/bmw/3-series/335`, `/used-cars/aston-martin/db9`). robots.txt blocks the adverts and the full search, so only the latest few cars a model page shows are read, prices come from the cards, and cars that drop off aren't marked missing |
 | Classic Trader | `classictrader` | Search pages (`/uk/cars/search/alpina/b3`, `?page=N`). No robots.txt rules. Prices are shown in pounds converted from the seller's currency, mileage is often in km. Uses its own model names (the DB9 is `db-9`) |
 | Cazoo | `cazoo` | Model pages (`/cars/bmw/alpina/d3/`). robots.txt blocks every URL with a `?` (so no page 2 or filters) and every advert, so a search reads the first 24 cars of one model page |
+| CarGurus UK | `cargurus` | List pages (`/Cars/l-Used-Aston-Martin-DB9-d2870`). robots.txt blocks advert pages and page 2 onwards, so a search reads page 1 (24 cars). CarGurus bot-checks after about one page, so `searches_per_run = 1`: each run reads one CarGurus search, in turn day by day, and stops if the "Verification Required" check appears |
 
 Dealer sites list every model on one page, so their searches keep only cars whose title contains the search's `model`. You can also set `title_contains = ["DB9", "DB 9"]` on any search.
 

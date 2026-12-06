@@ -59,6 +59,7 @@ BLOCK_MARKERS = [
     "pardon our interruption",
     "captcha",
     "too many requests",
+    "verification required",  # Fastly bot check (CarGurus)
 ]
 
 # Block and challenge pages are short. Longer pages that mention a marker in passing are treated as real.
