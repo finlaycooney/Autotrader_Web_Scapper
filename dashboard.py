@@ -80,8 +80,8 @@ def money(v) -> str:
     return "–" if v is None or pd.isna(v) else f"£{int(v):,}"
 
 
-LISTINGS_SQL = """
-SELECT l.*, (w.vehicle_id IS NOT NULL) AS watched, w.target_price, w.note,
+LISTINGS_SQL = f"""
+SELECT l.*, (w.vehicle_id IS NOT NULL) AS watched, w.target_price, w.note, {tdb.reference_only('l')} AS reference_only,
        (SELECT COUNT(*) FROM observations o WHERE o.listing_id = l.id) - 1 AS price_changes
 FROM listings l LEFT JOIN watchlist w ON w.vehicle_id = l.vehicle_id
 """
@@ -109,6 +109,9 @@ def listings(where: str = "", params: tuple = (), car: str | None = None) -> pd.
         df["car"] = pd.Series(dtype="object")
         return df
     df["car"] = car_of(df)
+    df = deals.hide_reference(df)  # cars collected only to train the price model
+    if df.empty:
+        return df
     car = car or chosen_car()
     if car != ALL_CARS:
         df = df[df["car"] == car].copy()
@@ -468,8 +471,10 @@ def page_changes():
     chosen = c1.multiselect("Show", list(kinds), default=list(kinds), format_func=kinds.get)
     days = c2.selectbox("Last", [7, 30, 90, 365], index=1, format_func=lambda d: f"{d} days")
     watched_only = c3.toggle("Watched cars only")
+    # Changes to cars that only reference searches found (wider-market data for the price model) are left out.
     df = q("SELECT e.created_at, e.kind, e.message, e.vehicle_id, (w.vehicle_id IS NOT NULL) AS watched FROM events e "
-           "LEFT JOIN watchlist w ON w.vehicle_id = e.vehicle_id ORDER BY e.id DESC LIMIT 2000")
+           "LEFT JOIN watchlist w ON w.vehicle_id = e.vehicle_id LEFT JOIN listings l ON l.id = e.listing_id "
+           f"WHERE l.id IS NULL OR e.kind = 'good_deal' OR NOT {tdb.reference_only('l')} ORDER BY e.id DESC LIMIT 2000")
     if df.empty:
         st.info("No changes recorded yet.")
         return

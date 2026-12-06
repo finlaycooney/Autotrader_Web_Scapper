@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import alerts, config as config_mod, db
 from .fetcher import BrowserFetcher, RobotsRefused
-from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, sync_watchlist
+from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, search_due, sync_watchlist
 
 
 def main(argv=None) -> int:
@@ -174,7 +174,12 @@ def cmd_probe(cfg, args) -> int:
 def cmd_run(conn, cfg, args) -> int:
     searches = cfg.searches
     if args.search:
-        searches = [cfg.search(n) for n in args.search]
+        searches = [cfg.search(n) for n in args.search]  # named searches run even if every_days says they're not due
+    else:
+        later = [s["name"] for s in searches if not search_due(conn, s)]
+        if later:
+            logging.info("Not due yet (every_days): %s", ", ".join(later))
+        searches = [s for s in searches if s["name"] not in later]
     if args.site:
         searches = [s for s in searches if s["site"] == args.site]
     sites = sorted({s["site"] for s in searches} | ({args.site} if args.site else set()))
@@ -376,6 +381,9 @@ def cmd_status(conn) -> int:
     counts = conn.execute("SELECT status, COUNT(*) AS n FROM listings GROUP BY status").fetchall()
     print("Listings: " + (", ".join(f"{r['n']} {r['status']}" for r in counts) or "none yet"))
     print(f"Watched: {conn.execute('SELECT COUNT(*) FROM watchlist').fetchone()[0]}")
+    ref = conn.execute(f"SELECT COUNT(*) FROM listings l WHERE {db.reference_only('l')}").fetchone()[0]
+    if ref:
+        print(f"Reference cars (for the price model, hidden from the dashboard unless they're a tracked car): {ref}")
     print("Last runs:")
     for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 10"):
         print(f"  {r['started_at']} {r['site']} {r['search_name']}: {r['listings_seen']} seen, {r['new_listings']} new, "

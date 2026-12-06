@@ -42,8 +42,8 @@ DEFAULTS = {
 DIESEL = re.compile(r"\b(diesel|tdi|d3|\d{3}d|\d\.\dd)\b", re.I)
 EVENT_KINDS = ("price_drop", "relisted", "back")
 
-MARKET_SQL = """
-SELECT l.*, (w.vehicle_id IS NOT NULL) AS watched
+MARKET_SQL = f"""
+SELECT l.*, (w.vehicle_id IS NOT NULL) AS watched, {db.reference_only('l')} AS reference_only
 FROM listings l LEFT JOIN watchlist w ON w.vehicle_id = l.vehicle_id
 WHERE l.status != 'pending'
 """
@@ -91,12 +91,23 @@ def load_market(conn: sqlite3.Connection, cars: list | None = None) -> pd.DataFr
     links = pd.read_sql_query(
         "SELECT ls.listing_id, s.name FROM listing_searches ls JOIN searches s ON s.id = ls.search_id", conn)
     df["car"] = assign_cars(df, searches, links, cars)
+    df = hide_reference(df)
+    if df.empty:
+        return df
     first = pd.to_datetime(df["first_seen"], utc=True, format="ISO8601")
     last = pd.to_datetime(df["last_seen"], utc=True, format="ISO8601")
     end = last.where(df["status"] != "active", pd.Timestamp.now(tz="UTC"))
     df["days_listed"] = (end - first).dt.days
     df["name"] = (df["year"].fillna(0).astype(int).astype(str).replace("0", "") + " " + df["title"].fillna("Unknown car")).str.strip()
     return charts.prepare(df, cars)
+
+
+def hide_reference(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop cars that only reference searches found and that aren't one of the tracked cars. A reference search
+    that turns up a tracked car (a 335i in an all-3-Series search) keeps it: that's a real find."""
+    if "reference_only" not in df:
+        return df
+    return df[~((df["reference_only"] == 1) & (df["car"] == carmod.OTHER))].copy()
 
 
 def load_events(conn: sqlite3.Connection) -> pd.DataFrame:

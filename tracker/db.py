@@ -108,6 +108,15 @@ CREATE TABLE IF NOT EXISTS email_messages (   -- alert emails already read, so e
 """
 
 
+def reference_only(alias: str = "l") -> str:
+    """SQL that is true for a listing found only by reference searches (`reference = true`): cars collected to
+    train the price model, not cars Fin is tracking. Listings from emails or the browser extension, which have no
+    search, are never reference-only."""
+    return (f"(EXISTS (SELECT 1 FROM listing_searches rs WHERE rs.listing_id = {alias}.id) AND NOT EXISTS ("
+            f"SELECT 1 FROM listing_searches rs JOIN searches rq ON rq.id = rs.search_id WHERE rs.listing_id = {alias}.id "
+            f"AND COALESCE(json_extract(rq.config, '$.reference'), 0) = 0))")
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
