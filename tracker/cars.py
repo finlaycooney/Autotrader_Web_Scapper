@@ -2,7 +2,8 @@
 
 Each car has words its adverts must mention (`match`), words that rule an advert out (`exclude`), a range of
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
-B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i).
+B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
+Audi S4).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -160,6 +161,25 @@ DEFAULT_CARS = [
             {"label": "E46", "match": r"\be46\b", "year_from": 2000, "year_to": 2005},
             {"label": "E90", "match": r"\be9[0-3]\b", "year_from": 2006, "year_to": 2012},
             {"label": "F30", "match": r"\bf3[01]\b", "year_from": 2013, "year_to": 2019},
+        ],
+    ),
+    # Audi S4 B8 and B8.5: the 3.0 supercharged V6 (333 PS) saloon and Avant, 2009-2016 (Fin, 2026-12-06). The B8
+    # facelift (B8.5) went on sale in the UK early in 2012. The B9 S4 that followed (from late 2016) has a 3.0 *turbo*
+    # V6 and an 8-speed Tiptronic, while the B8 had S tronic or a manual, so "Tiptronic" rules out the odd 2016-plate
+    # B9 the years let in. Older S4s (B5 2.7 biturbo, B6/B7 4.2 V8, the cabriolets), the RS4 and the diesel B9.5 are
+    # left out. Titles often say "Audi A4 S4", which matches.
+    Car(
+        name="Audi S4 (B8)",
+        match=["s4"],
+        exclude=[r"\bb[5-7]\b", r"\bb9(\.5)?\b", "rs4", "rs 4", "2.7", "4.2", "v8", "biturbo", "cabriolet", "cabrio",
+                 "convertible", "tdi", "diesel", r"\btip\s?tronic\b"],
+        year_from=2009,
+        year_to=2016,
+        bodies={"Avant": r"\b(avant|estate|5\s?dr?)\b"},
+        default_body="Saloon",
+        generations=[
+            {"label": "B8", "match": r"\bb8\b(?!\.5)", "year_from": 2009, "year_to": 2011},
+            {"label": "B8.5", "match": r"\bb8\.5\b", "year_from": 2012, "year_to": 2016},
         ],
     ),
 ]
