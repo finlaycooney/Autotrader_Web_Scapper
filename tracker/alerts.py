@@ -21,13 +21,16 @@ log = logging.getLogger("tracker")
 WATCHLIST_ONLY = {"price_drop", "price_rise", "missing", "delisted", "back", "relisted"}
 
 
-def pending(conn: sqlite3.Connection, alerts: dict) -> list[sqlite3.Row]:
-    """Events not yet sent that pass the [alerts] filters."""
+def pending(conn: sqlite3.Connection, alerts: dict, deals: dict | None = None) -> list[sqlite3.Row]:
+    """Events not yet sent that pass the [alerts] filters. Good-deal events are sent whatever [alerts] events lists,
+    unless [deals] alert = false, so an older tracker.toml gets them without edits."""
     rows = conn.execute(
         "SELECT e.*, (w.vehicle_id IS NOT NULL) AS watched FROM events e "
         "LEFT JOIN watchlist w ON w.vehicle_id = e.vehicle_id WHERE e.notified = 0 ORDER BY e.id"
     ).fetchall()
     wanted = set(alerts.get("events") or [])
+    if (deals or {}).get("alert", True):
+        wanted.add("good_deal")
     scope_all = alerts.get("price_drop_scope") == "all"
     min_drop = int(alerts.get("min_drop_gbp") or 0)
     out = []
@@ -42,9 +45,9 @@ def pending(conn: sqlite3.Connection, alerts: dict) -> list[sqlite3.Row]:
     return out
 
 
-def send(conn: sqlite3.Connection, alerts: dict) -> int:
+def send(conn: sqlite3.Connection, alerts: dict, deals: dict | None = None) -> int:
     """Send pending events and mark every unsent event as handled. Returns how many were sent."""
-    events = pending(conn, alerts)
+    events = pending(conn, alerts, deals)
     channel = alerts.get("channel", "console")
     if events:
         lines = [e["message"] for e in events]

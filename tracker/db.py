@@ -121,7 +121,16 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")  # lets the dashboard read while a run writes
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Columns added after the first release. SQLite can't add a column IF NOT EXISTS, so check first."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(listings)")}
+    if "details_checked_at" not in have:  # when the advert page was last read for history/owners/write-off
+        conn.execute("ALTER TABLE listings ADD COLUMN details_checked_at TEXT")
+        conn.commit()
 
 
 def sync_search(conn: sqlite3.Connection, search: dict) -> int:

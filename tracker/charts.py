@@ -1,8 +1,8 @@
 """Data and figures for the dashboard's Charts page. Plain pandas and plotly, no Streamlit, so it can be tested on its own.
 
 Each chart is a `Chart` in `CHARTS`. The page draws them in order; `phase` records which roadmap phase each belongs to.
-To add one (phase 2: above/below expected price, FSH/owners/no-Cat premiums; phase 3: median price over time,
-market-wide price drops, Collecting Cars sold vs dealer asking), write a `build(data) -> Figure | None` and append it.
+To add one (phase 3: median price over time, market-wide price drops, Collecting Cars sold vs dealer asking),
+write a `build(data) -> Figure | None` and append it. Phase 2's expected-price model is `expected_prices()`.
 `ChartData.observations()` gives every price sighting for the filtered cars, which the over-time charts need.
 """
 from __future__ import annotations
@@ -395,6 +395,288 @@ def price_distribution_summary(data: ChartData) -> str | None:
             f"on the first date and {len(late)} on the second.")
 
 
+# ------------------------------------------------------------------ phase 2: expected price and premiums
+
+MIN_FIT = 6            # fewest cars a model is fitted on
+MILEAGE_MIN = 8        # mileage joins the model only once this many cars have it
+LOW_OWNERS = 3         # "low owner count" is this many previous owners or fewer
+MIN_GROUP = 3          # fewest cars on each side of a premium before it's shown
+BELOW, ABOVE = SERIES[0], SERIES[1]  # cheaper than expected reads blue, dearer orange, like the rest of the page
+
+
+@dataclass
+class Fit:
+    cars: pd.DataFrame     # one row per car: expected, gap (log), gap_pct, band_pct, model
+    n: int                 # cars the main model was fitted on
+    terms: list[str]       # what it allows for, in words
+    with_mileage: int      # cars whose expected price allows for mileage
+    spread_pct: float      # typical miss of the model, as a percentage
+    r2: float
+
+
+def _per_car(cars: pd.DataFrame) -> pd.DataFrame:
+    """A car advertised on two sites counts once, at its lower price, so it doesn't pull the model twice as hard."""
+    d = cars.dropna(subset=["price", "year"])
+    d = d[d["price"] > 0]
+    if d.empty or "vehicle_id" not in d:
+        return d
+    return d.sort_values("price").drop_duplicates("vehicle_id")
+
+
+def _versions(d: pd.DataFrame) -> list[str]:
+    """Versions (the `body` column: Coupe/Volante for a DB9, 'NC2 Roadster Coupe' for an MX-5, 'B3 F30' for an Alpina)
+    that get their own term in the model. Each needs 2+ cars; the most common is the baseline the others are compared
+    with, and rarer ones are pooled with it. The rarest are dropped until the model has enough cars per term."""
+    counts = d["body"].fillna("").value_counts()
+    named = [v for v, n in counts.items() if n >= 2]
+    if len(named) < 2:
+        return []
+    others = named[1:]
+    while others and len(d) < max(MIN_FIT, 2 + 1 + len(others) + 3):  # intercept, year, mileage, versions, + 3 spare
+        others.pop()
+    return others
+
+
+def _design(d: pd.DataFrame, year0: float, mileage: bool, versions: list[str]):
+    import numpy as np
+
+    cols = [np.ones(len(d)), d["year"].to_numpy(float) - year0]
+    body = d["body"].fillna("")
+    for v in versions:
+        cols.append((body == v).to_numpy(float))
+    if mileage:
+        cols.append(d["mileage"].to_numpy(float) / 10000.0)
+    return np.column_stack(cols)
+
+
+def _fit_one(d: pd.DataFrame, year0: float, mileage: bool, versions: list[str]):
+    """Least squares on log price. Returns per-car leave-one-out expected log price, its band half-width, s and R²."""
+    import numpy as np
+
+    X = _design(d, year0, mileage, versions)
+    y = np.log(d["price"].to_numpy(float))
+    n, p = X.shape
+    if n < max(MIN_FIT, p + 3):
+        return None
+    xtx_inv = np.linalg.pinv(X.T @ X)
+    beta = xtx_inv @ X.T @ y
+    resid = y - X @ beta
+    h = np.einsum("ij,jk,ik->i", X, xtx_inv, X).clip(max=0.95)
+    s = float(np.sqrt((resid ** 2).sum() / (n - p)))
+    loo = resid / (1 - h)                      # how far each car sits from a model fitted without it
+    band = 1.28 * s * np.sqrt(1 + h)           # 8 in 10 cars like this should fall inside
+    sst = ((y - y.mean()) ** 2).sum()
+    r2 = float(1 - (resid ** 2).sum() / sst) if sst > 0 else 0.0
+    return dict(expected=y - loo, band=band, s=s, r2=r2, beta=beta, n=n)
+
+
+def expected_prices(cars: pd.DataFrame) -> Fit | None:
+    """How far each car's asking price sits from what similar cars ask, allowing for year, version and mileage.
+
+    A straight line on log price, so each extra year or 10k miles moves the price by a percentage. Each car is left out
+    of its own fit, so a car can't make itself look fairly priced. Mileage is used where enough cars have it; cars
+    without it get the year and version model. Versions are the car's own split (see _versions).
+    """
+    import numpy as np
+
+    d = _per_car(cars)
+    if len(d) < MIN_FIT:
+        return None
+    year0 = float(d["year"].median())
+    versions = _versions(d)
+    base = _fit_one(d, year0, mileage=False, versions=versions)
+    if base is None:
+        return None
+    out = d.copy()
+    out["expected_log"], out["band"], out["model"] = base["expected"], base["band"], "year and version"
+    main, terms = base, ["year"] + ([_version_term(d, versions)] if versions else [])
+    known = d.dropna(subset=["mileage"])
+    rich = _fit_one(known, year0, mileage=True, versions=[v for v in versions if (known["body"] == v).any()]) if len(known) >= MILEAGE_MIN else None
+    if rich is not None:
+        out.loc[known.index, "expected_log"] = rich["expected"]
+        out.loc[known.index, "band"] = rich["band"]
+        out.loc[known.index, "model"] = "year, version and mileage"
+        terms.append("mileage")
+        if rich["n"] >= base["n"] * 0.5:
+            main = rich
+    out["expected"] = np.exp(out["expected_log"])
+    out["gap"] = np.log(out["price"]) - out["expected_log"]
+    out["gap_pct"] = np.expm1(out["gap"]) * 100
+    out["lo_pct"] = np.expm1(out["gap"] - out["band"]) * 100
+    out["hi_pct"] = np.expm1(out["gap"] + out["band"]) * 100
+    return Fit(cars=out, n=main["n"], terms=terms, with_mileage=int((out["model"] == "year, version and mileage").sum()),
+               spread_pct=float(np.expm1(main["s"]) * 100), r2=main["r2"])
+
+
+def _version_term(d: pd.DataFrame, versions: list[str]) -> str:
+    """'Coupe or Volante' for a DB9; otherwise 'version (NC1 Roadster, NC2 Roadster Coupe, ...)'."""
+    base = d["body"].fillna("").value_counts().index[0]
+    names = [base] + versions
+    return " or ".join(names) if len(names) == 2 and len(" or ".join(names)) <= 20 else f"version ({', '.join(names)})"
+
+
+def _short_label(r) -> str:
+    m = r["mileage"]
+    miles = "miles ?" if pd.isna(m) else "<1k mi" if m < 1000 else f"{int(m / 1000)}k mi"
+    return f"{int(r['year'])} {r['body']}, {miles}, £{int(r['price'] / 1000)}k · #{int(r['id'])}"
+
+
+def price_vs_expected(data: ChartData) -> go.Figure | None:
+    fit = expected_prices(data.cars)
+    if fit is None:
+        return None
+    d = fit.cars.sort_values("gap_pct", ascending=False)  # plotly draws the first row at the bottom: cheapest on top
+    labels = [_short_label(r) for _, r in d.iterrows()]
+    hover = (d["hover"] + "<br>Asking <b>£" + d["price"].map("{:,.0f}".format) + "</b>, expected about £"
+             + d["expected"].map("{:,.0f}".format) + "<br>" + d["gap_pct"].map(lambda g: f"{abs(g):.0f}% {'below' if g < 0 else 'above'}")
+             + " expected (allowing for " + d["model"] + ")<br><i>Click to open</i>")
+    fig = go.Figure()
+    fig.add_vrect(x0=-fit.spread_pct, x1=fit.spread_pct, fillcolor="rgba(128,128,128,0.10)", line_width=0, layer="below")
+    fig.add_vline(x=0, line=dict(color=MUTED, width=1))
+    fig.add_trace(go.Scatter(
+        x=d["gap_pct"], y=labels, mode="markers", text=hover, customdata=d[["id"]].to_numpy(),
+        marker=_marker([BELOW if g < 0 else ABOVE for g in d["gap_pct"]]),
+        error_x=dict(type="data", symmetric=False, array=d["hi_pct"] - d["gap_pct"], arrayminus=d["gap_pct"] - d["lo_pct"],
+                     color="rgba(128,128,128,0.45)", thickness=1.5, width=0),
+        hovertemplate="%{text}<extra></extra>", name="Cars",
+    ))
+    _layout(fig, height=max(260, 24 * len(d) + 60), legend=False)
+    fig.update_layout(
+        xaxis=dict(title="Asking price against expected", ticksuffix="%", gridcolor=GRID, zeroline=False),
+        yaxis=dict(tickprefix="", showgrid=False, tickfont=dict(size=11)),
+    )
+    return fig
+
+
+def price_vs_expected_note(data: ChartData) -> str | None:
+    fit = expected_prices(data.cars)
+    if fit is None:
+        return None
+    cheap = fit.cars.nsmallest(1, "gap_pct").iloc[0]
+    miles = (f" Mileage is known for {fit.with_mileage} of {len(fit.cars)} cars; the rest are compared on year and version only."
+             if "mileage" in fit.terms and fit.with_mileage < len(fit.cars) else
+             "" if "mileage" in fit.terms else f" Too few cars have a mileage (need {MILEAGE_MIN}) to allow for it yet.")
+    return (f"Expected price allows for {', '.join(fit.terms)}, fitted on {fit.n} cars (explains {fit.r2:.0%} of the "
+            f"spread in prices). Prices typically sit {fit.spread_pct:.0f}% either side of it, the grey band, so only "
+            f"cars well outside it stand out.{miles} Furthest below: {int(cheap['year'])} {cheap['body']} at "
+            f"£{int(cheap['price']):,}, {abs(cheap['gap_pct']):.0f}% under.")
+
+
+def _flags(d: pd.DataFrame) -> list[tuple[str, str, str, str, pd.Series]]:
+    """(factor, 'with' label, 'without' label, what's recorded, True/False/None per car) for each thing a buyer might pay more for."""
+    col = lambda c: d[c] if c in d else pd.Series(None, index=d.index, dtype="object")
+    fsh = col("full_service_history").map(lambda v: {"Y": True, "N": False}.get(str(v).strip().upper()[:1]) if pd.notna(v) else None)
+    owners = pd.to_numeric(col("previous_owners"), errors="coerce").map(lambda v: None if pd.isna(v) else v <= LOW_OWNERS)
+    cat = col("write_off_category").map(
+        lambda v: None if not isinstance(v, str) or not v.strip() else not v.strip().lower().startswith("cat"))
+    return [
+        ("Full service history", "full history", "not stated as full", "service history", fsh),
+        (f"{LOW_OWNERS} or fewer owners", f"≤{LOW_OWNERS} owners", f"{LOW_OWNERS + 1}+ owners", "owner count", owners),
+        ("No Cat (write-off) history", "no Cat", "Cat S/N/C/D", "write-off status", cat),
+    ]
+
+
+def _t95(df: float) -> float:
+    table = {1: 12.7, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 10: 2.23, 15: 2.13, 20: 2.09, 30: 2.04}
+    return next((v for k, v in sorted(table.items()) if df <= k), 1.96)
+
+
+def premiums(cars: pd.DataFrame) -> pd.DataFrame:
+    """Per factor: how much more cars with it ask than cars without, after allowing for year, version and mileage.
+
+    Compares each car's gap from its expected price (see expected_prices), so a newer car with full history doesn't
+    count its age as a history premium. Columns: factor, n_with, n_without, known, premium_pct, lo_pct, hi_pct
+    (a 95% range; NaN premium when either side has fewer than MIN_GROUP cars).
+    """
+    import numpy as np
+
+    cols = ["factor", "recorded", "with_label", "without_label", "n_with", "n_without", "known", "premium_pct", "lo_pct", "hi_pct"]
+    fit = expected_prices(cars)
+    if fit is None:
+        return pd.DataFrame(columns=cols)
+    d = fit.cars
+    rows = []
+    for factor, yes, no, recorded, flag in _flags(d):
+        a, b = d.loc[flag == True, "gap"], d.loc[flag == False, "gap"]  # noqa: E712 (flag holds None too)
+        row = dict(factor=factor, recorded=recorded, with_label=yes, without_label=no, n_with=len(a), n_without=len(b),
+                   known=len(a) + len(b), premium_pct=np.nan, lo_pct=np.nan, hi_pct=np.nan)
+        if len(a) >= MIN_GROUP and len(b) >= MIN_GROUP:
+            diff = a.mean() - b.mean()
+            va, vb = a.var(ddof=1) / len(a), b.var(ddof=1) / len(b)
+            se = float(np.sqrt(va + vb))
+            dof = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1)) if va + vb > 0 else len(a) + len(b) - 2
+            t = _t95(dof)
+            row.update(premium_pct=np.expm1(diff) * 100, lo_pct=np.expm1(diff - t * se) * 100, hi_pct=np.expm1(diff + t * se) * 100)
+        rows.append(row)
+    return pd.DataFrame(rows, columns=cols)
+
+
+def premium_chart(data: ChartData) -> go.Figure | None:
+    import numpy as np
+
+    t = premiums(data.cars)
+    shown = t.dropna(subset=["premium_pct"])
+    if shown.empty:
+        return None
+    t = t.iloc[::-1]  # first factor at the top
+    labels = [f"{r.factor}<br><span style='font-size:11px'>{r.n_with} {r.with_label} vs {r.n_without} {r.without_label}</span>"
+              for r in t.itertuples()]
+    fig = go.Figure()
+    fig.add_vline(x=0, line=dict(color=MUTED, width=1))
+    ok = t["premium_pct"].notna()
+    fig.add_trace(go.Scatter(
+        x=t.loc[ok, "premium_pct"], y=[l for l, k in zip(labels, ok) if k], mode="markers",
+        marker={**_marker(SERIES[0]), "size": 12},
+        error_x=dict(type="data", symmetric=False, array=t.loc[ok, "hi_pct"] - t.loc[ok, "premium_pct"],
+                     arrayminus=t.loc[ok, "premium_pct"] - t.loc[ok, "lo_pct"], color=SERIES[0], thickness=2, width=8),
+        customdata=t.loc[ok, ["lo_pct", "hi_pct"]].to_numpy(), text=t.loc[ok, "factor"],
+        hovertemplate="%{text}<br><b>%{x:+.0f}%</b> asking price<br>95% range %{customdata[0]:+.0f}% to %{customdata[1]:+.0f}%<extra></extra>",
+    ))
+    if (~ok).any():  # keep the row so it's clear the factor was looked at, just without enough cars
+        fig.add_trace(go.Scatter(
+            x=[0] * int((~ok).sum()), y=[l for l, k in zip(labels, ok) if not k], mode="text",
+            text=[f"need {MIN_GROUP}+ cars each side" for _ in range(int((~ok).sum()))], textposition="middle right",
+            textfont=dict(color=MUTED, size=11), hoverinfo="skip",
+        ))
+    lim = max(10.0, float(np.nanmax(np.abs(t[["lo_pct", "hi_pct"]].to_numpy()))) * 1.1) if ok.any() else 10.0
+    _layout(fig, height=90 * len(t) + 60, legend=False)
+    fig.update_layout(
+        xaxis=dict(title="Asking price premium, after allowing for year, version and mileage", ticksuffix="%",
+                   gridcolor=GRID, zeroline=False, range=[-lim, lim]),
+        yaxis=dict(tickprefix="", showgrid=False),
+    )
+    return fig
+
+
+def premium_note(data: ChartData) -> str | None:
+    t = premiums(data.cars)
+    if t.empty:
+        return None
+    known = ", ".join(f"{r.recorded} known for {r.known}" for r in t.itertuples())
+    shown = t.dropna(subset=["premium_pct"])
+    clear = [r for r in shown.itertuples() if r.lo_pct > 0 or r.hi_pct < 0]
+    verdict = ("None of the differences is clear of zero yet, so with this few cars none is proven."
+               if not clear else "Clear of zero: " + "; ".join(f"{r.factor} {r.premium_pct:+.0f}%" for r in clear) + ".")
+    return f"Of {len(expected_prices(data.cars).cars)} cars: {known}. {verdict if not shown.empty else ''}".strip()
+
+
+def premium_empty(data: ChartData) -> str | None:
+    d = _per_car(data.cars)
+    if len(d) < MIN_FIT:
+        return f"Needs at least {MIN_FIT} cars with a price and year."
+    known = {rec: int(flag.notna().sum()) for _, _, _, rec, flag in _flags(d)}
+    hint = ("Search results rarely show these; they come from each car's own advert page. Set `details = true` on a "
+            "search in tracker.toml and new cars' pages will be read (one extra page per new car).")
+    if not any(known.values()):
+        return f"None of the {len(d)} cars has service history, owners or write-off status recorded yet. {hint}"
+    return (f"Not enough cars on both sides yet. Of {len(d)} cars: " + ", ".join(f"{f} known for {n}" for f, n in known.items())
+            + f". Each side needs {MIN_GROUP} or more." + (f" {hint}" if max(known.values()) < 2 * MIN_GROUP else ""))
+
+
+def expected_empty(data: ChartData) -> str | None:
+    return f"Needs at least {MIN_FIT} cars with a price and model year."
+
+
 @dataclass
 class Chart:
     key: str
@@ -406,6 +688,7 @@ class Chart:
     width: str = "full"      # "full" or "half"; two halves in a row share it
     note: Callable[[ChartData], str | None] | None = None  # a line of text worked out from the filtered cars
     controls: str | None = None  # "dates": the page draws date pickers and passes them in ChartData.options["dates"]
+    empty: Callable[[ChartData], str | None] | None = None  # says why, when build returns None
 
 
 CHARTS: list[Chart] = [
@@ -418,6 +701,12 @@ CHARTS: list[Chart] = [
     Chart("price_distribution", "Spread of asking prices on a date", price_distribution,
           "The curve is a smoothed count of cars at each price; ticks underneath are the cars themselves.",
           note=price_distribution_summary, controls="dates"),
+    Chart("expected_price", "Above or below the expected price", price_vs_expected,
+          "Each dot is a car, cheapest against expectation at the top; whiskers show how sure the estimate is.",
+          phase=2, note=price_vs_expected_note, empty=expected_empty),
+    Chart("premiums", "What history and owners are worth", premium_chart,
+          "Dots are the average difference; bars are the 95% range. A bar crossing zero means no clear premium yet.",
+          phase=2, clickable=False, note=premium_note, empty=premium_empty),
     Chart("site_counts", "For sale on each site", site_counts, clickable=False, width="half"),
     Chart("site_medians", "Median asking price on each site", site_medians, clickable=False, width="half"),
 ]

@@ -137,6 +137,8 @@ Run every command from this folder.
 | `python -m tracker watch list` / `watch remove <URL>` | Show or remove watched cars |
 | `python -m tracker capture` | Records cars from the pages you open in Chrome, via the browser extension (see below) |
 | `python -m tracker import <file>` | Imports captures exported from the extension |
+| `python -m tracker deals` | The cars for sale with the best deal scores (`--car "Mazda MX-5 (NC)"` for one car) |
+| `python -m tracker details` | Opens the advert page of cars already tracked that have no service history, owners or write-off status yet, once each (`--limit 40` pages per site by default, `--site`, `--search`). Only on sites with `allow_details = true` and pages robots.txt allows |
 | `python -m tracker status` | What's tracked and how the last runs went |
 | `python -m tracker probe pistonheads-db9-coupe` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |
 | `python -m tracker demo` | Builds `data/demo.db` with made-up DB9 history across several sites, to try the dashboard |
@@ -160,11 +162,29 @@ It opens at http://localhost:8501 and has six pages. The **Car** picker at the t
   - price by model year and version, with a median line each: Coupe and Volante for the DB9, M Sport or not and Saloon, Touring or GT for the 335i, and model and generation for the Alpinas (B3 E90, B3 F30, D3 F30, ...)
   - dealer and private asking prices
   - the spread of asking prices on a chosen date (default today), with an optional second date to compare
+  - how far each car's asking price sits above or below what similar cars ask, allowing for year, Coupe or Volante, and mileage where enough cars have one. Each car is left out of its own estimate, and whiskers show how sure it is
+  - the premium for full service history, 3 or fewer owners and no Cat (write-off) history, after allowing for year, body and mileage, with a 95% range and the number of cars on each side. These fields come from advert pages, so they fill in only for searches with `details = true`
   - cars for sale and median asking price on each site
 
   Each chart is one entry in `CHARTS` in `tracker/charts.py`, so new ones slot in without touching the page.
 - **Changes:** new listings, price drops and rises, cars that left a search, probably sold, and relisted.
 - **Runs:** each run's page loads, cars seen and errors, so you can see if the scraper broke or was blocked.
+
+### Deal score
+
+Every car for sale gets a deal score: roughly how many pounds under a fair price it is.
+
+    deal score = fair price - asking price + negotiation room - known costs
+
+- **Fair price** starts from the expected price: a model fitted on the other cars of the same tracked car that are for sale, allowing for year, version (Coupe/Volante, NC1/NC2/NC3 and body, B3/D3 and generation, and so on) and mileage. Each car is left out of its own fit. It's then moved up for full service history or few owners, and down without them, but only once enough cars show a premium clearly above zero.
+- **Negotiation room** (`room_pct`, 4% by default) is added for cars that look ready to move: listed 60+ days at a dealer or 30+ days privately, cut twice or more, or relisted.
+- **Known costs**: with `ulez = true`, a diesel built before 2015 (before Euro 6) loses `ulez_penalty_gbp` (£1,500), since driving it in London's ULEZ costs £12.50 a day. Petrol cars before 2006 and 2015 diesels are flagged "Check ULEZ".
+- Cars with a write-off category (Cat S/N) are scored but marked and never alerted.
+- With fewer than `min_comparables` (8) cars to compare with, the score is left blank.
+
+The Market page shows the score, fair price and notes for each car, best first. After each run, a car that scores at least `alert_min_gbp` (£1,000) and `alert_min_pct` (8%) sends a **Good deal** alert, once per asking price. Good-deal alerts are sent even if `[alerts] events` doesn't list `good_deal`; set `alert = false` under `[deals]` to stop them. All of these settings go under `[deals]` in tracker.toml (see tracker.example.toml).
+
+Service history, owners and write-off status come from advert pages, which are only read for new cars on searches with `details = true`. Run `python -m tracker details` once to fill them in for cars already tracked.
 
 ### How tracking works
 

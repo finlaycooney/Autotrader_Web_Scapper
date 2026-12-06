@@ -39,6 +39,7 @@ class Config:
     email: dict = field(default_factory=lambda: dict(EMAIL_DEFAULTS))
     cars: list = field(default_factory=lambda: list(carmod.DEFAULT_CARS))
     capture: dict = field(default_factory=lambda: dict(CAPTURE_DEFAULTS))
+    deals: dict = field(default_factory=dict)  # [deals] in tracker.toml; defaults are tracker.deals.DEFAULTS
 
     def car(self, name: str | None):
         return carmod.by_name(self.cars, name)
@@ -59,7 +60,7 @@ class Config:
 TRACKING_DEFAULTS = {"missing_after_runs": 2, "delisted_after_days": 7, "check_watched_missing": True}
 ALERT_DEFAULTS = {
     "channel": "console",
-    "events": ["price_drop", "target_hit", "delisted", "relisted", "new_listing"],
+    "events": ["price_drop", "target_hit", "delisted", "relisted", "new_listing", "good_deal"],
     "price_drop_scope": "watchlist",
     "min_drop_gbp": 1,
     "ntfy_server": "https://ntfy.sh",
@@ -167,4 +168,5 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         email=email,
         cars=cars,
         capture={**CAPTURE_DEFAULTS, **(data.get("capture") or {})},
+        deals=dict(data.get("deals") or {}),
     )

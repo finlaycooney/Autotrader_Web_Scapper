@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -18,6 +17,7 @@ import streamlit as st
 
 from tracker import cars as carmod
 from tracker import charts
+from tracker import deals
 from tracker import db as tdb
 from tracker.demo import DEMO_SEARCH
 
@@ -30,8 +30,8 @@ st.set_page_config(page_title="Car price tracker", page_icon="🚗", layout="wid
 
 # ------------------------------------------------------------------ data
 
-def settings() -> tuple[Path, list]:
-    """The database to show, and the tracked cars (from tracker.toml's [[cars]], or the built-in ones)."""
+def settings() -> tuple[Path, list, dict]:
+    """The database to show, the tracked cars (from tracker.toml's [[cars]], or the built-in ones) and [deals]."""
     p = argparse.ArgumentParser()
     p.add_argument("--db")
     p.add_argument("--config", default="tracker.toml")
@@ -42,10 +42,10 @@ def settings() -> tuple[Path, list]:
 
         cfg = config.load(args.config)
     db = Path(args.db) if args.db else cfg.database if cfg else Path("data/cars.db")
-    return db, (cfg.cars if cfg else list(carmod.DEFAULT_CARS))
+    return db, (cfg.cars if cfg else list(carmod.DEFAULT_CARS)), (cfg.deals if cfg else {})
 
 
-DB, CARS = settings()
+DB, CARS, CFG_DEALS = settings()
 ALL_CARS = "All cars"
 
 
@@ -89,30 +89,13 @@ FROM listings l LEFT JOIN watchlist w ON w.vehicle_id = l.vehicle_id
 
 def search_cars() -> dict[str, str]:
     """Search name -> the car named in its config (`car = ...`), for searches that name one."""
-    out = {}
-    for _, r in q("SELECT name, config FROM searches").iterrows():
-        try:
-            car = json.loads(r["config"] or "{}").get("car")
-        except ValueError:
-            car = None
-        found = carmod.by_name(CARS, car)
-        if found:
-            out[r["name"]] = found.name
-    return out
+    return deals.search_cars(q("SELECT name, config FROM searches"), CARS)
 
 
 def car_of(df: pd.DataFrame) -> pd.Series:
     """Which tracked car each advert is: its search's car if the search names one, otherwise read from its title."""
-    named = search_cars()
     links = q("SELECT ls.listing_id, s.name FROM listing_searches ls JOIN searches s ON s.id = ls.search_id")
-    by_listing = {}
-    for lid, name in zip(links["listing_id"], links["name"]):
-        if name in named:
-            by_listing.setdefault(int(lid), named[name])
-    return pd.Series([
-        by_listing.get(int(r["id"])) or carmod.classify(CARS, [r["title"], r["subtitle"], r["make"], r["model"]], r["year"])
-        for _, r in df.iterrows()
-    ], index=df.index, dtype="object")
+    return deals.assign_cars(df, q("SELECT name, config FROM searches"), links, CARS)
 
 
 def chosen_car() -> str:
@@ -437,14 +420,28 @@ def page_market():
     st.markdown("**Cars**")
     show_sold = st.toggle("Include cars that have gone", value=False)
     table = df if show_sold else active
-    view = table[["name", "site", "subtitle", "last_price", "change", "last_mileage", "days_listed", "seller_type",
-                  "seller_location", "status", "watched", "url"]].copy()
+    scored = deal_scores(everything)
+    view = table[["id", "name", "site", "subtitle", "last_price", "change", "last_mileage", "days_listed", "seller_type",
+                  "seller_location", "status", "watched", "url"]].merge(
+        scored[["id", "score_gbp", "score_pct", "fair", "flags"]], on="id", how="left").drop(columns="id")
     view["site"] = view["site"].map(charts.site_name)
     view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
     view["watched"] = view["watched"].astype(bool)
+    st.caption("**Deal score** is how many pounds under a fair price a car is: the expected price for its year, version "
+               "and mileage (from the other cars for sale), adjusted for service history and owners once enough cars "
+               "show them, plus a little negotiation room for cars listed a long time or cut twice, minus known costs "
+               "such as London's ULEZ charge for old diesels. Blank when there are too few comparable cars.")
     st.dataframe(
-        view.sort_values("last_price"), hide_index=True, width="stretch",
+        view.sort_values(["score_gbp", "last_price"], ascending=[False, True], na_position="last"), hide_index=True,
+        width="stretch",
+        column_order=["name", "score_gbp", "score_pct", "last_price", "fair", "flags", "site", "subtitle", "change",
+                      "last_mileage", "days_listed", "seller_type", "seller_location", "status", "watched", "url"],
         column_config={
+            "score_gbp": st.column_config.NumberColumn("Deal score (£)", format="localized",
+                                                       help="Pounds under a fair price; higher is better"),
+            "score_pct": st.column_config.NumberColumn("Under fair price", format="%.0f%%"),
+            "fair": st.column_config.NumberColumn("Fair price (£)", format="localized"),
+            "flags": "Notes",
             "name": "Car", "subtitle": "Variant", "last_price": st.column_config.NumberColumn("Price (£)", format="localized"),
             "change": st.column_config.NumberColumn("Change since first seen (£)", format="localized"),
             "last_mileage": st.column_config.NumberColumn("Mileage", format="localized"), "days_listed": "Days listed",
@@ -454,9 +451,18 @@ def page_market():
     )
 
 
+def deal_scores(df: pd.DataFrame) -> pd.DataFrame:
+    """Deal scores for the adverts in `df` (every search's cars of the picked car, so the model sees them all)."""
+    if df.empty:
+        return pd.DataFrame(columns=deals.SCORE_COLUMNS)
+    events = q("SELECT kind, listing_id, vehicle_id, old_price, new_price, created_at FROM events "
+               "WHERE kind IN ('price_drop', 'relisted', 'back')")
+    return deals.score(charts.prepare(df, CARS), events, CFG_DEALS)
+
+
 def page_changes():
     st.header("Changes")
-    kinds = {"price_drop": "Price drops", "price_rise": "Price rises", "target_hit": "Target hit", "new_listing": "New listings",
+    kinds = {"good_deal": "Good deals", "price_drop": "Price drops", "price_rise": "Price rises", "target_hit": "Target hit", "new_listing": "New listings",
              "missing": "Left a search", "delisted": "Probably sold", "relisted": "Relisted", "back": "Back on sale"}
     c1, c2, c3 = st.columns([3, 1, 1])
     chosen = c1.multiselect("Show", list(kinds), default=list(kinds), format_func=kinds.get)
@@ -567,7 +573,7 @@ def draw_chart(chart: charts.Chart, data: charts.ChartData):
             data.options["dates"] = date_controls(data.history, chart.key)
         fig = chart.build(data)
         if fig is None:
-            st.caption("Not enough cars with this information yet.")
+            st.caption((chart.empty(data) if chart.empty else None) or "Not enough cars with this information yet.")
             return
         event = st.plotly_chart(fig, width="stretch", key=f"chart_{chart.key}", config={"displayModeBar": False},
                                 on_select="rerun" if chart.clickable else "ignore", selection_mode="points")
