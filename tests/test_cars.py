@@ -87,6 +87,7 @@ def test_example_config_has_the_new_cars():
                                       "cazoo-audi-s4"]  # the Collecting Cars ones are off
     assert by_car["Mazda MX-5 (NC)"] == ["pistonheads-mx5-nc", "parkers-mx5-nc", "theaa-mx5", "classictrader-mx5-nc",
                                          "cazoo-mx5"]
+    assert by_car["Mazda RX-8"] == ["pistonheads-rx8", "parkers-rx8", "theaa-rx8", "cazoo-rx8"]
     assert by_car["Mazda MX-5 (NB)"] == ["pistonheads-mx5-nb", "parkers-mx5-nb", "theaa-mx5", "classictrader-mx5-nb",
                                          "cazoo-mx5"]
     assert cfg.search("pistonheads-335i")["url"].endswith("fuel-type=PTL&make-id=17&model-id=1706")
@@ -425,3 +426,28 @@ def test_mazda_mx5_nb_urls():
     ph = get_adapter("pistonheads")
     assert ph.search_url({"make": "Mazda", "model_id": "Mazda MX-5 Mk2"}, 1, ph.default_base_url) == \
         "https://www.pistonheads.com/buy/search?make-id=34&model-id=1273"
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("Mazda RX-8 1.3 Coupe 4dr", 2004, "Mazda RX-8", "Series 1"),
+    ("Mazda RX-8 1.3 4dr", 2009, "Mazda RX-8", "Series 2"),
+    ("Mazda RX-8 2.6 R3 Coupe 4dr", 2009, "Mazda RX-8", "R3 Series 2"),
+    ("Mazda RX-8 231ps 4d", 2008, "Mazda RX-8", "Series 1"),
+    ("Mazda RX-8", 2016, cars.OTHER, None),                                    # PistonHeads mislabelled year
+    ("Mazda RX-7 1.3 Twin Turbo", 1995, cars.OTHER, None),
+])
+def test_mazda_rx8(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_mazda_rx8_urls():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    assert get_adapter("theaa").search_url(cfg.search("theaa-rx8"), 1, "https://www.theaa.com") == \
+        "https://www.theaa.com/used-cars/mazda/rx-8"
+    assert get_adapter("cazoo").search_url(cfg.search("cazoo-rx8"), 1, "https://www.cazoo.co.uk") == \
+        "https://www.cazoo.co.uk/cars/mazda/rx-8/"
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Mazda", "model_id": "Mazda RX-8"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=34&model-id=419"

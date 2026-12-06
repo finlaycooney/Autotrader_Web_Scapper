@@ -3,7 +3,8 @@
 Each car has words its adverts must mention (`match`), words that rule an advert out (`exclude`), a range of
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
 B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
-Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5 NC, NB1/NB2 for the MX-5 NB).
+Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5 NC, NB1/NB2 for the MX-5 NB,
+Series 1/Series 2 and R3 for the RX-8).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -219,6 +220,21 @@ DEFAULT_CARS = [
         generations=[
             {"label": "NB1", "match": r"\bnb\s?1\b", "year_from": 1998, "year_to": 2000},
             {"label": "NB2", "match": r"\bnb\s?2\b|\bmk\s?2\.5\b|\(01\)", "year_from": 2001, "year_to": 2005},
+        ],
+    ),
+    # Mazda RX-8: 2003-2012, the 1.3 twin-rotor Renesis coupe with four doors, 192 or 231 PS (Fin, 2026-12-06). UK sales
+    # ended in 2010; the years run to 2012 for late registrations. Series 1 to 2008, the Series 2 facelift (and the R3)
+    # from late 2008. Sites list the rotary as 1.3 or 2.6.
+    Car(
+        name="Mazda RX-8",
+        match=["rx-8", "rx8", r"\brx\s8\b"],
+        exclude=["rx-7", "rx7", "rx-vision"],
+        year_from=2003,
+        year_to=2012,
+        variants={"R3": r"\br3\b"},
+        generations=[
+            {"label": "Series 1", "match": r"\b(series\s?1|s1)\b", "year_from": 2003, "year_to": 2008},
+            {"label": "Series 2", "match": r"\b(series\s?2|s2|r3)\b", "year_from": 2009, "year_to": 2012},
         ],
     ),
 ]
