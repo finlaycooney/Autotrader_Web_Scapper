@@ -3,7 +3,7 @@
 Each car has words its adverts must mention (`match`), words that rule an advert out (`exclude`), a range of
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
 B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
-Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5).
+Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5 NC, NB1/NB2 for the MX-5 NB).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -200,6 +200,25 @@ DEFAULT_CARS = [
             {"label": "NC1", "match": r"\bnc\s?1\b", "year_from": 2005, "year_to": 2008},
             {"label": "NC2", "match": r"\b(nc\s?2|mk\s?3\.5)\b", "year_from": 2009, "year_to": 2012},
             {"label": "NC3", "match": r"\b(nc\s?3|mk\s?3\.75)\b", "year_from": 2013, "year_to": 2015},
+        ],
+    ),
+    # Mazda MX-5 NB (the second generation, "Mk2"): 1998-2005, 1.6 and 1.8 (Fin, 2026-12-06). NB1 to 2000, the NB2
+    # facelift ("Mk2.5", Parkers' "(01)" versions) from 2001. Nearly all are roadsters; the rare Japanese-market Coupe
+    # is kept and split out. The NA (pop-up lamps, "Eunos", to early 1998) and the NC/ND (2.0, Roadster Coupe,
+    # Powershift, RF, SKYACTIV) are ruled out by name where the title says so, otherwise by year. A 2005 1.8 with no
+    # other clue passes both the NB and NC rules; the search it came from decides.
+    Car(
+        name="Mazda MX-5 (NB)",
+        match=["mx-5", "mx5", r"\bmx\s5\b"],
+        exclude=[r"\bn[acd]\d?\b", r"\bmk\s?[134]\b", r"\bmark\s?[134]\b", "1.5", "2.0", "2.0i", "skyactiv", "rf",
+                 "eunos", "pop-up", "pop up", "roadster coupe", "powershift", r"\bse-?l\b", r"\bsport\s?nav\b"],
+        year_from=1998,
+        year_to=2005,
+        bodies={"Coupe": r"\bcoupe\b"},
+        default_body="Roadster",
+        generations=[
+            {"label": "NB1", "match": r"\bnb\s?1\b", "year_from": 1998, "year_to": 2000},
+            {"label": "NB2", "match": r"\bnb\s?2\b|\bmk\s?2\.5\b|\(01\)", "year_from": 2001, "year_to": 2005},
         ],
     ),
 ]

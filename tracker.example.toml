@@ -482,10 +482,10 @@ stage = "sold"
 car = "Audi S4 (B8)"
 max_pages = 3
 
-# ---------------------------------------------------------------- Mazda MX-5 NC (2026-12-06)
-# The third-generation MX-5, 2005-2015, 1.8 and 2.0, soft top and Roadster Coupe (folding hardtop). Where a site files
-# the NC on its own (PistonHeads, Parkers, Classic Trader) the search reads just that; elsewhere it reads every MX-5
-# and the car rules keep the NCs.
+# ---------------------------------------------------------------- Mazda MX-5 NC and NB (2026-12-06)
+# The third-generation MX-5 (NC), 2005-2015, 1.8 and 2.0, soft top and Roadster Coupe (folding hardtop), and the
+# second-generation (NB), 1998-2005, 1.6 and 1.8. Where a site files a generation on its own (PistonHeads, Parkers,
+# Classic Trader) the search reads just that; elsewhere it reads every MX-5 and the car rules keep the NCs and NBs.
 
 # PistonHeads: "MX-5 Mk3" (make-id=34, model-id=415: 101 cars on 2026-12-06, about 6 pages).
 [[searches]]
@@ -506,13 +506,32 @@ url = "https://www.parkers.co.uk/mazda/mx-5/convertible-2005/for-sale/"
 max_pages = 1
 alert_new = true
 
+# PistonHeads: "MX-5 Mk2" (make-id=34, model-id=1273: 14 cars on 2026-12-06).
+[[searches]]
+name = "pistonheads-mx5-nb"
+site = "pistonheads"
+car = "Mazda MX-5 (NB)"
+url = "https://www.pistonheads.com/buy/search?make-id=34&model-id=1273"
+max_pages = 2
+alert_new = true
+
+# Parkers files the NA and NB together as "Mazda MX-5 Convertible (90 - 05)" ("has 12 for sale" on 2026-12-06, 4
+# shown); the car rules keep the 1998-2005 NBs.
+[[searches]]
+name = "parkers-mx5-nb"
+site = "parkers"
+car = "Mazda MX-5 (NB)"
+url = "https://www.parkers.co.uk/mazda/mx-5/convertible-1990/for-sale/"
+max_pages = 1
+alert_new = true
+
 # AA Cars: the latest few MX-5s of any generation (/used-cars/mazda/mx-5; robots.txt allows model pages).
 [[searches]]
 name = "theaa-mx5"
 site = "theaa"
 make = "Mazda"
 model = "MX-5"             # /used-cars/mazda/mx-5
-car = "Mazda MX-5 (NC)"
+car = ["Mazda MX-5 (NC)", "Mazda MX-5 (NB)"]
 max_pages = 1
 alert_new = true
 
@@ -527,6 +546,16 @@ car = "Mazda MX-5 (NC)"
 max_pages = 2
 alert_new = true
 
+[[searches]]
+name = "classictrader-mx5-nb"
+site = "classictrader"
+make = "Mazda"
+model = "MX-5"
+generation = "NB"
+car = "Mazda MX-5 (NB)"
+max_pages = 2
+alert_new = true
+
 # Cazoo: one page, /cars/mazda/mx-5/ (allowed by robots.txt: two levels under /cars/, no query string). Not opened
 # from the cloud; it runs only in the daily run on Fin's Mac.
 [[searches]]
@@ -534,7 +563,7 @@ name = "cazoo-mx5"
 site = "cazoo"
 make = "Mazda"
 model = "MX-5"
-car = "Mazda MX-5 (NC)"
+car = ["Mazda MX-5 (NC)", "Mazda MX-5 (NB)"]
 max_pages = 1
 alert_new = true
 
@@ -544,7 +573,7 @@ name = "collectingcars-mx5-live"
 enabled = false
 site = "collectingcars"
 query = "mazda mx-5"
-car = "Mazda MX-5 (NC)"
+car = ["Mazda MX-5 (NC)", "Mazda MX-5 (NB)"]
 max_pages = 2
 alert_new = true
 
@@ -554,10 +583,10 @@ enabled = false
 site = "collectingcars"
 query = "mazda mx-5"
 stage = "sold"
-car = "Mazda MX-5 (NC)"
+car = ["Mazda MX-5 (NC)", "Mazda MX-5 (NB)"]
 max_pages = 3
 
-# The tracked cars. These six are built in (tracker/cars.py); a [[cars]] entry with the same name changes
+# The tracked cars. These seven are built in (tracker/cars.py); a [[cars]] entry with the same name changes
 # just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;
 # anything with regex characters is a regex.
 # [[cars]]
