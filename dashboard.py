@@ -567,7 +567,7 @@ def draw_chart(chart: charts.Chart, data: charts.ChartData):
             data.options["dates"] = date_controls(data.history, chart.key)
         fig = chart.build(data)
         if fig is None:
-            st.caption("Not enough cars with this information yet.")
+            st.caption((chart.empty(data) if chart.empty else None) or "Not enough cars with this information yet.")
             return
         event = st.plotly_chart(fig, width="stretch", key=f"chart_{chart.key}", config={"displayModeBar": False},
                                 on_select="rerun" if chart.clickable else "ignore", selection_mode="points")

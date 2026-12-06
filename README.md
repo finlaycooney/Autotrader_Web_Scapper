@@ -160,6 +160,8 @@ It opens at http://localhost:8501 and has six pages. The **Car** picker at the t
   - price by model year and version, with a median line each: Coupe and Volante for the DB9, M Sport or not and Saloon, Touring or GT for the 335i, and model and generation for the Alpinas (B3 E90, B3 F30, D3 F30, ...)
   - dealer and private asking prices
   - the spread of asking prices on a chosen date (default today), with an optional second date to compare
+  - how far each car's asking price sits above or below what similar cars ask, allowing for year, Coupe or Volante, and mileage where enough cars have one. Each car is left out of its own estimate, and whiskers show how sure it is
+  - the premium for full service history, 3 or fewer owners and no Cat (write-off) history, after allowing for year, body and mileage, with a 95% range and the number of cars on each side. These fields come from advert pages, so they fill in only for searches with `details = true`
   - cars for sale and median asking price on each site
 
   Each chart is one entry in `CHARTS` in `tracker/charts.py`, so new ones slot in without touching the page.
