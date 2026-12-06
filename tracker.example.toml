@@ -27,6 +27,7 @@ terms = "allowed"
 delay = 8                  # robots.txt asks for at least 1 second
 jitter = 4
 max_page_loads = 30
+# Cloudflare allows about one search per run here, so keep its searches to every_hours = 24 when running hourly.
 
 [sites.carandclassic]
 terms = "allowed"          # robots.txt answers 403 behind a bot check (2026-11-29), so nothing on this site is loaded
@@ -119,6 +120,23 @@ ntfy_topic = ""            # for channel = "ntfy": pick a long random name and s
 email_to = ""              # for channel = "email": also set TRACKER_SMTP_HOST/PORT/USER/PASSWORD
 
 # Deal score (Market page, `python -m tracker deals`, and "Good deal" alerts). Every line is optional.
+# Collecting more often. Run `python -m tracker run` every hour (scripts/macos/collect-agent.sh sets that up on a Mac);
+# each run reads only what's due. On a search: every_hours = N (or every_days = N) for full reads, and
+# quick_every_hours = N for quick checks in between, which read the newest adverts and stop at the first page with
+# no new cars (quick_url: a copy of the search sorted newest first, if the site offers that; quick_max_pages, 3).
+# On a site: daily_page_loads caps the pages it sees in any 24 hours across all runs (0: no cap).
+[schedule]
+parallel_sites = 3          # sites read at the same time, each in its own browser and at its own pace
+default_every_hours = 0     # searches with no every_hours/every_days run on every run; 20 = about once a day
+watch_every_hours = 0       # how often watched cars' advert pages are checked (0: every run)
+
+# A gzipped copy of every page and API answer, so parsers can be fixed and re-run without loading the site again.
+# Roughly 50-100 KB a page. Old days are deleted after keep_days.
+[archive]
+enabled = false
+path = "data/raw"
+keep_days = 30
+
 [deals]
 # alert = true              # send a "Good deal" alert after each run (even if [alerts] events doesn't list good_deal)
 # alert_min_gbp = 1000      # ... when a car scores at least this many pounds under its fair price
@@ -726,6 +744,62 @@ alert_new = true
 # match = ["911"]
 # require = ["997"]
 # exclude = ["turbo", "gt3"]
+
+# ---------------------------------------------------------------------------------------------------------------
+# Reference searches: similar cars collected to train the price model (so a car with few adverts can learn from
+# thousands of others). `reference = true` keeps them off the dashboard, deal scores and alerts unless one turns
+# out to be a tracked car (say a 335i in the all-3-Series search). They run after the tracked searches, so if a
+# site's max_page_loads runs out it's their pages that wait. robots.txt is checked on every page as usual.
+# `every_days = N` runs a search at most every N days; leave it out to run daily. Pages hold 16 cars on PistonHeads.
+# With these on, raise [sites.pistonheads] max_page_loads to about 150 (roughly 25 minutes a day at the delays above).
+[[searches]]
+name = "ref-pistonheads-3series-f30"   # every F30/F31/F34 3 Series, all engines and fuels
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=17&model-id=1706"
+reference = true
+max_pages = 40
+
+[[searches]]
+name = "ref-pistonheads-3series-e90"   # every E90-era 3 Series
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=17&model-id=257"
+reference = true
+max_pages = 30
+
+[[searches]]
+name = "ref-pistonheads-audi-s4"       # every S4 generation (the tracked search keeps only the B8/B8.5)
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=230"
+reference = true
+max_pages = 8
+
+[[searches]]
+name = "ref-pistonheads-audi-s5"       # model-id=251, 153 cars on 2026-12-06; the B8 S5 shares the S4's engine
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=251"
+reference = true
+max_pages = 10
+
+[[searches]]
+name = "ref-pistonheads-v8-vantage-coupe"   # model-id=222, 99 cars on 2026-12-06
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=222"
+reference = true
+max_pages = 7
+
+[[searches]]
+name = "ref-pistonheads-v8-vantage-roadster"   # model-id=1161, 44 cars
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=1161"
+reference = true
+max_pages = 3
+
+[[searches]]
+name = "ref-pistonheads-vanquish"     # model-id=221, 71 cars
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=221"
+reference = true
+max_pages = 5
 
 # Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
 # [[watchlist]]

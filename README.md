@@ -186,6 +186,24 @@ The Market page shows the score, fair price and notes for each car, best first. 
 
 Service history, owners and write-off status come from advert pages, which are only read for new cars on searches with `details = true`. Run `python -m tracker details` once to fill them in for cars already tracked.
 
+### Reference searches (data for the price model)
+
+A search with `reference = true` collects similar cars, such as every F30 3 Series or every V8 Vantage, so the price model can later learn from thousands of cars rather than a few dozen. These cars and their price history are stored like any other, but they stay off the dashboard, deal scores, the Changes page and alerts. The exception is a reference car that turns out to be one of your tracked cars, such as a 335i found by the all-3-Series search: that is shown like any other find. Reference searches run after the tracked ones on each site, so if the site's `max_page_loads` runs out, it is their pages that are left for the next run. `every_days = N` runs a search at most every N days. `python -m tracker status` shows how many reference cars there are. Examples are in tracker.example.toml.
+
+Throughput is limited by politeness rather than by code. Every page is checked against robots.txt, and each site's `delay`, `jitter` and `max_page_loads` apply. At 8 to 12 seconds a page, 150 PistonHeads pages take about 25 minutes, or about 2,400 adverts.
+
+### Collecting more often
+
+The tracker can run every hour instead of once a day, reading more in total without loading any one site harder:
+
+- **Sites run side by side.** Each site gets its own browser and database connection, and up to `[schedule] parallel_sites` (3) run at once. Each still keeps its own delay, robots.txt rules and caps.
+- **Only what's due.** On a search, `every_hours = N` (or `every_days = N`) sets how often it's read in full. `quick_every_hours = N` adds quick checks in between: page 1 onwards until a page has no new cars, at most `quick_max_pages` (3) pages, never marking cars missing. If the site can sort newest first, paste that search URL as `quick_url`. `[schedule] default_every_hours` covers searches with neither setting.
+- **Daily page budgets.** `daily_page_loads` on a site caps the pages it sees in any 24 hours. Each run uses what's left.
+- **No overlaps.** A run that starts while the last one is still going skips itself.
+- **Raw page archive.** With `[archive] enabled = true`, every page and API answer is kept gzipped under `data/raw/<site>/<date>/` for `keep_days`, so parsers can be fixed and re-run over past pages (`tracker.archive.pages()`) without loading anything again.
+
+On a Mac, `scripts/macos/collect-agent.sh install` runs `python -m tracker run` every hour. Remove the old daily agent once the hourly one works. The Mac has to be awake for runs to happen.
+
 ### How tracking works
 
 - Each car seen adds an observation when its price or mileage changes. `last_seen` is updated on every run.

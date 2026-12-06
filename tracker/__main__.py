@@ -8,7 +8,8 @@ from pathlib import Path
 
 from . import alerts, config as config_mod, db
 from .fetcher import BrowserFetcher, RobotsRefused
-from .runner import TERMS, TermsNotAllowed, add_watch_by_url, run_site, searches_this_run, sync_watchlist
+from .runner import (TERMS, TermsNotAllowed, add_watch_by_url, quick_due, quick_variant, run_site, search_due,
+                     searches_this_run, sync_watchlist)
 
 
 def main(argv=None) -> int:
@@ -70,7 +71,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
+        format="%(asctime)s %(levelname)s [%(threadName)s] %(message)s",
         handlers=[logging.StreamHandler(), logging.FileHandler("tracker.log", encoding="utf-8")],
     )
 
@@ -171,64 +172,156 @@ def cmd_probe(cfg, args) -> int:
     return 0
 
 
-def cmd_run(conn, cfg, args) -> int:
-    searches = cfg.searches
+def plan_run(conn, cfg, args, now=None) -> dict[str, list[dict]]:
+    """Which searches this run reads, per site: full reads that are due (every_hours / every_days / [schedule]
+    default_every_hours), and quick checks (quick_every_hours) for searches whose full read isn't due yet.
+    Searches named with --search always run in full."""
     if args.search:
-        searches = [cfg.search(n) for n in args.search]
+        chosen = [cfg.search(n) for n in args.search]
+    else:
+        chosen, later = [], []
+        default = cfg.schedule.get("default_every_hours", 0)
+        for s in cfg.searches:
+            if search_due(conn, s, now, default):
+                chosen.append(s)
+            elif quick_due(conn, s, now):
+                chosen.append(quick_variant(s))
+            else:
+                later.append(s["name"])
+        if later:
+            logging.info("Not due yet: %s", ", ".join(later))
     if args.site:
-        searches = [s for s in searches if s["site"] == args.site]
-    sites = sorted({s["site"] for s in searches} | ({args.site} if args.site else set()))
-    if not sites and cfg.watchlist:
-        sites = sorted(cfg.sites)
-    if not sites and not cfg.email["enabled"]:
-        print("Nothing to run: add a [[searches]] entry, a [[watchlist]] car or an [email] section to tracker.toml.")
-        return 0
-    worst = 0
-    for site in sites:
-        rules = cfg.sites[site]
+        chosen = [s for s in chosen if s["site"] == args.site]
+    plan: dict[str, list[dict]] = {}
+    for s in chosen:
+        plan.setdefault(s["site"], []).append(s)
+    if args.site:
+        plan.setdefault(args.site, [])
+    if not plan and cfg.watchlist and not args.search:
+        plan = {site: [] for site in cfg.sites}
+    return plan
+
+
+def _budget(conn, rules, site: str) -> int | None:
+    """Page loads this site may still use today under daily_page_loads; None when it has no daily limit."""
+    if not rules.daily_page_loads:
+        return None
+    from datetime import datetime, timedelta, timezone
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="microseconds")
+    return max(0, int(rules.daily_page_loads) - db.page_loads_since(conn, site, since))
+
+
+def run_one_site(cfg, site: str, searches: list[dict], args) -> int:
+    """One site, on its own database connection and browser, so sites can run side by side."""
+    from dataclasses import replace
+
+    from . import archive
+    from .runner import watchlist_due
+
+    import threading
+
+    threading.current_thread().name = site  # log lines say which site they're from
+    conn = db.connect(cfg.database)
+    try:
+        rules = replace(cfg.sites[site])
         if args.max_page_loads:
             rules.max_page_loads = args.max_page_loads
+        left = _budget(conn, rules, site)
+        if left is not None:
+            if left <= 0:
+                logging.info("%s: skipped, today's %s page loads are used up (daily_page_loads).", site, rules.daily_page_loads)
+                return 0
+            rules.max_page_loads = min(rules.max_page_loads, left)
         browser = dict(cfg.browser)
         if args.show_browser:
             browser["headless"] = False
-        fetcher = BrowserFetcher(rules, browser)
+        fetcher = archive.wrap(BrowserFetcher(rules, browser), site, cfg.archive)
+        watch = watchlist_due(conn, site, cfg.schedule.get("watch_every_hours", 0))
         try:
             site_searches = [s for s in searches if s["site"] == site]
             if not args.search and rules.searches_per_run:
                 site_searches = searches_this_run(site_searches, rules.searches_per_run)
                 logging.info("%s: %s search(es) per run; today: %s", site, rules.searches_per_run,
                              ", ".join(s["name"] for s in site_searches))
-            result = run_site(conn, cfg, site, site_searches, fetcher)
+            result = run_site(conn, cfg, site, site_searches, fetcher, check_watched=watch)
         except TermsNotAllowed as e:
             logging.error("%s", e)
-            worst = max(worst, TERMS)
-            continue
+            return TERMS
         except RobotsRefused as e:
             logging.error("%s", e)
-            worst = max(worst, 1)
-            continue
+            return 1
         except Exception as e:  # e.g. the browser or its driver wouldn't start
             logging.exception("%s: stopping after an error: %s", site, e)
-            worst = max(worst, 1)
-            continue
+            return 1
         finally:
             fetcher.close()
         for m in result.messages:
             logging.info("%s: %s", site, m)
         logging.info("%s: %s cars seen, %s new, %s page loads", site, result.seen, result.new, result.page_loads)
-        worst = max(worst, result.exit_code)
-    if cfg.email["enabled"] and not args.search and args.site in (None, "autotrader"):
-        from .email_ingest.mailboxes import not_set_up
+        return result.exit_code
+    finally:
+        conn.close()
 
-        reason = not_set_up(cfg.email, cfg.database.parent)
-        if reason:
-            # A daily run shouldn't fail because email reading hasn't been set up yet.
-            logging.info("Email: skipped, %s. Set it up under [email] in tracker.toml, or set enabled = false.", reason)
-        else:
-            worst = max(worst, cmd_email(conn, cfg, argparse.Namespace(days=None, file=None, dry_run=False)))
-    if not args.no_alerts:
-        send_alerts(conn, cfg)
-    return worst
+
+class RunLock:
+    """Stops a run starting while the previous one is still going (an hourly schedule with a slow site)."""
+
+    def __init__(self, path: Path):
+        self.path, self.handle = path, None
+
+    def __enter__(self) -> bool:
+        try:
+            import fcntl
+        except ImportError:  # Windows: no lock
+            return True
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = self.path.open("w")
+        try:
+            fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def __exit__(self, *exc):
+        if self.handle:
+            self.handle.close()
+
+
+def cmd_run(conn, cfg, args) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import archive
+
+    with RunLock(cfg.database.with_suffix(".run.lock")) as got:
+        if not got:
+            logging.info("Another run is still going; skipping this one.")
+            return 0
+        plan = plan_run(conn, cfg, args)
+        if not plan and not cfg.email["enabled"]:
+            print("Nothing to run: no searches are due, and there's no [[watchlist]] car or [email] section.")
+            return 0
+        removed = archive.prune(cfg.archive)
+        if removed:
+            logging.info("Archive: removed %s day folder(s) older than %s days", removed, cfg.archive["keep_days"])
+        workers = max(1, int(cfg.schedule.get("parallel_sites", 3)))
+        worst = 0
+        if plan:
+            with ThreadPoolExecutor(max_workers=min(workers, len(plan)), thread_name_prefix="site") as pool:
+                for code in pool.map(lambda item: run_one_site(cfg, item[0], item[1], args), sorted(plan.items())):
+                    worst = max(worst, code)
+        if cfg.email["enabled"] and not args.search and args.site in (None, "autotrader"):
+            from .email_ingest.mailboxes import not_set_up
+
+            reason = not_set_up(cfg.email, cfg.database.parent)
+            if reason:
+                # A daily run shouldn't fail because email reading hasn't been set up yet.
+                logging.info("Email: skipped, %s. Set it up under [email] in tracker.toml, or set enabled = false.", reason)
+            else:
+                worst = max(worst, cmd_email(conn, cfg, argparse.Namespace(days=None, file=None, dry_run=False)))
+        if not args.no_alerts:
+            send_alerts(conn, cfg)
+        return worst
 
 
 def send_alerts(conn, cfg) -> None:
@@ -381,6 +474,9 @@ def cmd_status(conn) -> int:
     counts = conn.execute("SELECT status, COUNT(*) AS n FROM listings GROUP BY status").fetchall()
     print("Listings: " + (", ".join(f"{r['n']} {r['status']}" for r in counts) or "none yet"))
     print(f"Watched: {conn.execute('SELECT COUNT(*) FROM watchlist').fetchone()[0]}")
+    ref = conn.execute(f"SELECT COUNT(*) FROM listings l WHERE {db.reference_only('l')}").fetchone()[0]
+    if ref:
+        print(f"Reference cars (for the price model, hidden from the dashboard unless they're a tracked car): {ref}")
     print("Last runs:")
     for r in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 10"):
         print(f"  {r['started_at']} {r['site']} {r['search_name']}: {r['listings_seen']} seen, {r['new_listings']} new, "

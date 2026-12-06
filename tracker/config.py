@@ -40,6 +40,8 @@ class Config:
     cars: list = field(default_factory=lambda: list(carmod.DEFAULT_CARS))
     capture: dict = field(default_factory=lambda: dict(CAPTURE_DEFAULTS))
     deals: dict = field(default_factory=dict)  # [deals] in tracker.toml; defaults are tracker.deals.DEFAULTS
+    schedule: dict = field(default_factory=lambda: dict(SCHEDULE_DEFAULTS))
+    archive: dict = field(default_factory=lambda: dict(ARCHIVE_DEFAULTS))
 
     def car(self, name: str | None):
         return carmod.by_name(self.cars, name)
@@ -57,6 +59,15 @@ class Config:
         raise ConfigError(f"No saved search called '{name}'. Saved searches: {[s['name'] for s in self.searches]}")
 
 
+SCHEDULE_DEFAULTS = {
+    "parallel_sites": 3,         # sites read at the same time, one browser each (each site still at its own pace)
+    "default_every_hours": 0,    # searches without every_hours/every_days run at most this often (0: every run)
+}
+ARCHIVE_DEFAULTS = {
+    "enabled": False,            # keep a gzipped copy of every page and API answer, so parsers can be re-run offline
+    "path": "data/raw",
+    "keep_days": 30,
+}
 TRACKING_DEFAULTS = {"missing_after_runs": 2, "delisted_after_days": 7, "check_watched_missing": True}
 ALERT_DEFAULTS = {
     "channel": "console",
@@ -169,4 +180,13 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         cars=cars,
         capture={**CAPTURE_DEFAULTS, **(data.get("capture") or {})},
         deals=dict(data.get("deals") or {}),
+        schedule={**SCHEDULE_DEFAULTS, **(data.get("schedule") or {})},
+        archive=_archive(data.get("archive") or {}, base),
     )
+
+
+def _archive(raw: dict, base: Path) -> dict:
+    out = {**ARCHIVE_DEFAULTS, **raw}
+    p = Path(out["path"])
+    out["path"] = p if p.is_absolute() else base / p
+    return out

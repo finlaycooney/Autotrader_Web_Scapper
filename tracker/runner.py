@@ -97,7 +97,7 @@ class Tracker:
             fresh = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
             if kind != "new":
                 self._relisted(fresh, kind, search_name)
-            elif search and search.get("alert_new"):
+            elif search and search.get("alert_new") and not search.get("reference"):
                 db.add_event(conn, "new_listing", f"New: {label(fresh)} at {fmt_price(rec.price_gbp)} ({search_name})",
                              listing_id, vehicle_id, search_name, None, rec.price_gbp)
             self._check_target(fresh, None, rec.price_gbp)
@@ -178,11 +178,11 @@ class Tracker:
     def run_search(self, search: dict) -> tuple[int, int, bool]:
         """Read every page of a saved search. Returns (seen, new, complete). Raises on block or layout change."""
         conn = self.conn
-        search_id = db.sync_search(conn, search)
-        run_id = db.start_run(conn, self.site, search["name"])
+        search_id = db.sync_search(conn, search.get("base_config") or search)
+        run_id = db.start_run(conn, self.site, search.get("run_name") or search["name"])
         loads_before, seen, new, complete, code, error = self.fetcher.loads, 0, 0, False, OK, None
         try:
-            page, total, seen_ids, only_some = 1, None, set(), False
+            page, total, seen_ids, only_some, new_before = 1, None, set(), False, 0
             keep = getattr(self.adapter, "keep", None)
             while True:
                 # Sites whose later pages come from their own "View more" request (PistonHeads) say so here.
@@ -219,6 +219,7 @@ class Tracker:
                 for rec in records:
                     detailed = False
                     if search.get("details") and self.rules.allow_details and self._needs_details(rec):
+                        conn.commit()  # don't hold the database's write lock while the page loads (sites run in parallel)
                         detailed = self._fill_details(rec)
                     listing_id, is_new = self.record(rec, run_id, search)
                     if detailed:
@@ -233,6 +234,10 @@ class Tracker:
                     new += is_new
                 conn.commit()
                 log.info("%s page %s/%s: %s cars, %s new so far", search["name"], page, total, len(records), new)
+                if search.get("quick") and new == new_before and page < total:
+                    log.info("%s: quick check stopped at page %s, which had no new cars.", search["name"], page)
+                    break
+                new_before = new
                 if page >= total:
                     complete = True
                     break
@@ -456,11 +461,14 @@ def searches_this_run(searches: list[dict], per_run: int, day: int | None = None
     return [searches[(start + i) % len(searches)] for i in range(per_run)]
 
 
-def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher) -> RunResult:
+def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[dict], fetcher,
+             check_watched: bool = True) -> RunResult:
     """Run the given searches on one site, then the watchlist checks. Stops the site on a block or layout change."""
     result = RunResult(site)
     tracker = Tracker(conn, cfg, site, fetcher)
     sync_watchlist(conn, cfg)
+    # Reference searches go last, so if the site's page-load cap runs out it's their pages that are left unread.
+    searches = sorted(searches, key=lambda s: bool(s.get("reference")))
     try:
         for search in searches:
             try:
@@ -473,7 +481,7 @@ def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[di
             result.seen += seen
             result.new += new
             result.messages.append(f"{search['name']}: {seen} cars, {new} new{'' if complete else ' (incomplete)'}")
-        if cfg.tracking.get("check_watched_missing", True):
+        if check_watched and cfg.tracking.get("check_watched_missing", True):
             checked = tracker.check_watched()
             if checked:
                 result.messages.append(f"watchlist: checked {checked} listing page(s)")
@@ -489,6 +497,64 @@ def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[di
         result.page_loads = fetcher.loads
     tracker.age_missing()
     return result
+
+
+def interval_hours(search: dict, default_hours: float = 0) -> float:
+    """How often a search should run: every_hours, or every_days x 24, or [schedule] default_every_hours."""
+    if search.get("every_hours"):
+        return float(search["every_hours"])
+    if search.get("every_days"):
+        return float(search["every_days"]) * 24
+    return float(default_hours or 0)
+
+
+def last_run(conn: sqlite3.Connection, names: list[str], site: str | None = None) -> datetime | None:
+    """When the latest successful run of any of these run names (on this site, if given) started."""
+    marks = ", ".join("?" for _ in names)
+    row = conn.execute(
+        f"SELECT MAX(started_at) FROM runs WHERE search_name IN ({marks}) AND finished_at IS NOT NULL AND exit_code = 0"
+        + (" AND site = ?" if site else ""), [*names, *([site] if site else [])]).fetchone()
+    return datetime.fromisoformat(row[0]) if row and row[0] else None
+
+
+def _due(conn, names: list[str], hours: float, now: datetime | None, site: str | None = None) -> bool:
+    if not hours:
+        return True
+    last = last_run(conn, names, site)
+    if last is None:
+        return True
+    now = now or datetime.now(timezone.utc)
+    slack = min(timedelta(hours=3), timedelta(hours=hours * 0.1))  # so a run that starts a little early still counts
+    return last <= now - timedelta(hours=hours) + slack
+
+
+def search_due(conn: sqlite3.Connection, search: dict, now: datetime | None = None, default_hours: float = 0) -> bool:
+    """Whether a full read of this search is due (see interval_hours). Searches with no interval are always due."""
+    return _due(conn, [search["name"]], interval_hours(search, default_hours), now)
+
+
+def watchlist_due(conn: sqlite3.Connection, site: str, hours: float, now: datetime | None = None) -> bool:
+    """Whether this site's watched-car page checks are due ([schedule] watch_every_hours; 0 is every run)."""
+    return _due(conn, ["(watchlist)"], hours, now, site)
+
+
+QUICK = " (quick)"
+
+
+def quick_due(conn: sqlite3.Connection, search: dict, now: datetime | None = None) -> bool:
+    """Whether a quick check is due: quick_every_hours since the last quick or full read."""
+    hours = search.get("quick_every_hours")
+    return bool(hours) and _due(conn, [search["name"], search["name"] + QUICK], float(hours), now)
+
+
+def quick_variant(search: dict) -> dict:
+    """The search as a quick check: reads its newest-first URL (quick_url, if set) and stops at the first page with no
+    new cars, up to quick_max_pages (3). Never marks cars missing, since it doesn't read every page."""
+    out = {**search, "quick": True, "run_name": search["name"] + QUICK,
+           "max_pages": int(search.get("quick_max_pages", 3)), "base_config": search}
+    if search.get("quick_url"):
+        out["url"] = search["quick_url"]
+    return out
 
 
 def sync_watchlist(conn: sqlite3.Connection, cfg: Config) -> None:
