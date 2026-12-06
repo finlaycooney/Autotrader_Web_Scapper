@@ -85,6 +85,11 @@ def test_example_config_has_the_new_cars():
     assert by_car["BMW 335i (E90)"] == ["pistonheads-335i-e90", "theaa-335i"]
     assert by_car["Audi S4 (B8)"] == ["pistonheads-audi-s4", "parkers-audi-s4", "theaa-audi-s4", "classictrader-audi-s4",
                                       "cazoo-audi-s4"]  # the Collecting Cars ones are off
+    assert by_car["Mazda MX-5 (NC)"] == ["pistonheads-mx5-nc", "parkers-mx5-nc", "theaa-mx5", "classictrader-mx5-nc",
+                                         "cazoo-mx5"]
+    assert by_car["Mazda RX-8"] == ["pistonheads-rx8", "parkers-rx8", "theaa-rx8", "cazoo-rx8"]
+    assert by_car["Mazda MX-5 (NB)"] == ["pistonheads-mx5-nb", "parkers-mx5-nb", "theaa-mx5", "classictrader-mx5-nb",
+                                         "cazoo-mx5"]
     assert cfg.search("pistonheads-335i")["url"].endswith("fuel-type=PTL&make-id=17&model-id=1706")
     ph = get_adapter("pistonheads")
     assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
@@ -357,3 +362,92 @@ def test_audi_s4_search_urls():
     ph = get_adapter("pistonheads")
     assert ph.search_url({"make": "Audi", "model_id": "Audi S4"}, 1, ph.default_base_url) == \
         "https://www.pistonheads.com/buy/search?make-id=15&model-id=230"
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("Mazda MX-5 NC 1.8i Convertible", 2006, "Mazda MX-5 (NC)", "NC1 Roadster"),
+    ("Mazda MX-5 Convertible (2008/08) 2.0i 2d Roadster Coupe", 2008, "Mazda MX-5 (NC)", "NC1 Roadster Coupe"),
+    ("Mazda MX-5 Convertible (2012/62) 1.8i SE Roadster Coupe 2d", 2012, "Mazda MX-5 (NC)", "NC2 Roadster Coupe"),
+    ("Mazda MX-5 Convertible (2011/61) 1.8i Kendo Convertible 2d", 2011, "Mazda MX-5 (NC)", "NC2 Roadster"),
+    ("Mazda MX-5 2.0i Sport Tech Roadster Coupe", 2011, "Mazda MX-5 (NC)", "NC2 Roadster Coupe"),
+    ("Mazda MX-5 2.0i Sport Tech Nav Roadster Coupe 2d", 2014, "Mazda MX-5 (NC)", "NC3 Roadster Coupe"),
+    ("Mazda MX5 Mk3.5 2.0i Sport", 2008, "Mazda MX-5 (NC)", "NC2 Roadster"),   # facelift code beats the year
+    ("Mazda MX-5 1.8", 2007, "Mazda MX-5 (NC)", "NC1 Roadster"),               # Classic Trader's short titles
+    ("Mazda MX-5 1.6", 2001, "Mazda MX-5 (NB)", None),                         # NB, not NC
+    ("Mazda MX-5 1.8i Sport", 2004, "Mazda MX-5 (NB)", None),                  # NB, too early for the NC
+    ("Mazda MX-5 1.5 [131] SE-L 2dr", 2016, cars.OTHER, None),                 # ND
+    ("Mazda MX-5 2.0 Sport Nav 2dr", 2015, cars.OTHER, None),                  # ND launch trim
+    ("Mazda MX-5 RF 2.0 Sport Nav+ 2dr", 2017, cars.OTHER, None),
+    ("Mazda MX-5 (ND) 2.0 SE-L", 2020, cars.OTHER, None),
+    ("Mazda Eunos Roadster 1.8", 1996, cars.OTHER, None),
+])
+def test_mazda_mx5_nc(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_mazda_mx5_search_urls():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    assert get_adapter("theaa").search_url(cfg.search("theaa-mx5"), 1, "https://www.theaa.com") == \
+        "https://www.theaa.com/used-cars/mazda/mx-5"
+    assert get_adapter("cazoo").search_url(cfg.search("cazoo-mx5"), 1, "https://www.cazoo.co.uk") == \
+        "https://www.cazoo.co.uk/cars/mazda/mx-5/"
+    assert get_adapter("classictrader").search_url(cfg.search("classictrader-mx5-nc"), 1,
+                                                  "https://www.classic-trader.com").startswith(
+        "https://www.classic-trader.com/uk/cars/search/mazda/mx-5/nc")
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Mazda", "model_id": "Mazda MX-5 Mk3"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=34&model-id=415"
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("Mazda MX-5 1.8 VS", 1998, "Mazda MX-5 (NB)", "NB1 Roadster"),
+    ("Mazda MX-5 1.8 Icon Limited Edition", 2000, "Mazda MX-5 (NB)", "NB1 Roadster"),
+    ("Mazda MX-5 Convertible (2002/52) 1.8i 2d (01)", 2002, "Mazda MX-5 (NB)", "NB2 Roadster"),
+    ("Mazda MX-5 Convertible (2004/04) 1.8i Euphonic 2d", 2004, "Mazda MX-5 (NB)", "NB2 Roadster"),
+    ("Mazda MX-5 Mk2.5 1.6 Arizona", 2001, "Mazda MX-5 (NB)", "NB2 Roadster"),
+    ("Mazda MX-5 Coupe Type S", 2004, "Mazda MX-5 (NB)", "NB2 Coupe"),
+    ("Mazda MX-5 1.6 Pop-up lights", 1993, cars.OTHER, None),                  # NA
+    ("Mazda MX-5 1.8", 1997, cars.OTHER, None),                                # NA, too early
+    ("Mazda MX-5 2.0i Sport", 2005, "Mazda MX-5 (NC)", None),                  # NC, the 2.0 rules out the NB
+])
+def test_mazda_mx5_nb(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_mazda_mx5_nb_urls():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    assert get_adapter("classictrader").search_url(cfg.search("classictrader-mx5-nb"), 1,
+                                                  "https://www.classic-trader.com").startswith(
+        "https://www.classic-trader.com/uk/cars/search/mazda/mx-5/nb")
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Mazda", "model_id": "Mazda MX-5 Mk2"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=34&model-id=1273"
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("Mazda RX-8 1.3 Coupe 4dr", 2004, "Mazda RX-8", "Series 1"),
+    ("Mazda RX-8 1.3 4dr", 2009, "Mazda RX-8", "Series 2"),
+    ("Mazda RX-8 2.6 R3 Coupe 4dr", 2009, "Mazda RX-8", "R3 Series 2"),
+    ("Mazda RX-8 231ps 4d", 2008, "Mazda RX-8", "Series 1"),
+    ("Mazda RX-8", 2016, cars.OTHER, None),                                    # PistonHeads mislabelled year
+    ("Mazda RX-7 1.3 Twin Turbo", 1995, cars.OTHER, None),
+])
+def test_mazda_rx8(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_mazda_rx8_urls():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    assert get_adapter("theaa").search_url(cfg.search("theaa-rx8"), 1, "https://www.theaa.com") == \
+        "https://www.theaa.com/used-cars/mazda/rx-8"
+    assert get_adapter("cazoo").search_url(cfg.search("cazoo-rx8"), 1, "https://www.cazoo.co.uk") == \
+        "https://www.cazoo.co.uk/cars/mazda/rx-8/"
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Mazda", "model_id": "Mazda RX-8"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=34&model-id=419"
