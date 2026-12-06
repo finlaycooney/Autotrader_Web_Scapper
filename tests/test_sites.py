@@ -241,7 +241,7 @@ def summary(r):
 
 def test_search_urls_for_each_site():
     urls = {name: get_adapter(name).search_url({**DB9, "site": name}, 1, get_adapter(name).default_base_url)
-            for name in ADAPTERS if name != "autotrader"}
+            for name in ADAPTERS if name not in ("autotrader", "cargurus")}  # CarGurus needs a path (test_cargurus.py)
     assert urls == {
         "pistonheads": "https://www.pistonheads.com/buy/search?make-id=14",
         "collectingcars": "https://collectingcars.com/buy?query=db9",

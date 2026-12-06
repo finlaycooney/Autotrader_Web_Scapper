@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from .autotrader import Autotrader
 from .base import CarRecord, ListingPage, SiteAdapter, SiteRules
 from .carandclassic import CarAndClassic
+from .cargurus import CarGurus
 from .cazoo import Cazoo
 from .classictrader import ClassicTrader
 from .collectingcars import CollectingCars
@@ -27,6 +28,7 @@ ADAPTERS: dict[str, SiteAdapter] = {
     "theaa": TheAA(),
     "classictrader": ClassicTrader(),
     "cazoo": Cazoo(),
+    "cargurus": CarGurus(),
 }
 
 

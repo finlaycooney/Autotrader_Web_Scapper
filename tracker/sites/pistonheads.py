@@ -24,6 +24,10 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
   make-id=17 (about 17,000 cars, so a BMW search needs a model filter or a pasted URL).
 - Audi is make-id=15. The S4 is model-id=230 ("Search 104 cars" on /buy/audi/s4, 2026-12-06), every generation and
   both bodies; with fuel-type=PTL, 57 cars (mostly B9s from 2017 on), so the car rules keep the B8/B8.5s.
+- Mazda is make-id=34 (about 3,100 cars). PistonHeads splits the MX-5 by generation: "MX-5 Mk3" (the NC) is
+  model-id=415 (/buy/mazda/mx-5-mk3, "Search 101 cars" on 2026-12-06), soft top and Roadster Coupe together.
+  "MX-5 Mk2" (the NB) is model-id=1273 (/buy/mazda/mx-5-mk2, 14 cars on 2026-12-06). The RX-8 is model-id=419
+  (/buy/mazda/rx-8, 6 cars on 2026-12-06).
 """
 from __future__ import annotations
 
@@ -43,11 +47,14 @@ log = logging.getLogger("tracker")
 
 # From the "Search N cars" links on the site's make and model pages (/buy/bmw, /buy/alpina/b3, ...), 2026-12-04.
 # PistonHeads files Alpinas as their own make, not under BMW.
-MAKE_IDS = {"aston martin": 14, "audi": 15, "bmw": 17, "alpina": 2904}
+MAKE_IDS = {"aston martin": 14, "audi": 15, "bmw": 17, "mazda": 34, "alpina": 2904}
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
 # BMW has no 335 model: the F30 is "3 Series F30 [12-19]", model-id=1706, and fuel-type=PTL narrows it to petrol.
 MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908,
-             "audi s4": 230}  # every S4 generation, saloon and Avant together (no separate Avant model), 2026-12-06
+             "audi s4": 230,  # every S4 generation, saloon and Avant together (no separate Avant model), 2026-12-06
+             "mazda mx-5 mk3": 415,  # the NC, soft top and Roadster Coupe together, 2026-12-06
+             "mazda mx-5 mk2": 1273,  # the NB, 2026-12-06
+             "mazda rx-8": 419}
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)
 PHONE_RE = re.compile(r"^\+?[\d\s]{9,}$")

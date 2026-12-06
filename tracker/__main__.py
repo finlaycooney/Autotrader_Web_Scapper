@@ -9,7 +9,7 @@ from pathlib import Path
 from . import alerts, config as config_mod, db
 from .fetcher import BrowserFetcher, RobotsRefused
 from .runner import (TERMS, TermsNotAllowed, add_watch_by_url, quick_due, quick_variant, run_site, search_due,
-                     sync_watchlist)
+                     searches_this_run, sync_watchlist)
 
 
 def main(argv=None) -> int:
@@ -239,7 +239,12 @@ def run_one_site(cfg, site: str, searches: list[dict], args) -> int:
         fetcher = archive.wrap(BrowserFetcher(rules, browser), site, cfg.archive)
         watch = watchlist_due(conn, site, cfg.schedule.get("watch_every_hours", 0))
         try:
-            result = run_site(conn, cfg, site, searches, fetcher, check_watched=watch)
+            site_searches = [s for s in searches if s["site"] == site]
+            if not args.search and rules.searches_per_run:
+                site_searches = searches_this_run(site_searches, rules.searches_per_run)
+                logging.info("%s: %s search(es) per run; today: %s", site, rules.searches_per_run,
+                             ", ".join(s["name"] for s in site_searches))
+            result = run_site(conn, cfg, site, site_searches, fetcher, check_watched=watch)
         except TermsNotAllowed as e:
             logging.error("%s", e)
             return TERMS
