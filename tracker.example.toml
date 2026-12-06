@@ -512,6 +512,62 @@ max_pages = 3
 # require = ["997"]
 # exclude = ["turbo", "gt3"]
 
+# ---------------------------------------------------------------------------------------------------------------
+# Reference searches: similar cars collected to train the price model (so a car with few adverts can learn from
+# thousands of others). `reference = true` keeps them off the dashboard, deal scores and alerts unless one turns
+# out to be a tracked car (say a 335i in the all-3-Series search). They run after the tracked searches, so if a
+# site's max_page_loads runs out it's their pages that wait. robots.txt is checked on every page as usual.
+# `every_days = N` runs a search at most every N days; leave it out to run daily. Pages hold 16 cars on PistonHeads.
+# With these on, raise [sites.pistonheads] max_page_loads to about 150 (roughly 25 minutes a day at the delays above).
+[[searches]]
+name = "ref-pistonheads-3series-f30"   # every F30/F31/F34 3 Series, all engines and fuels
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=17&model-id=1706"
+reference = true
+max_pages = 40
+
+[[searches]]
+name = "ref-pistonheads-3series-e90"   # every E90-era 3 Series
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=17&model-id=257"
+reference = true
+max_pages = 30
+
+[[searches]]
+name = "ref-pistonheads-audi-s4"       # every S4 generation (the tracked search keeps only the B8/B8.5)
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=230"
+reference = true
+max_pages = 8
+
+[[searches]]
+name = "ref-pistonheads-audi-s5"       # model-id=251, 153 cars on 2026-12-06; the B8 S5 shares the S4's engine
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=251"
+reference = true
+max_pages = 10
+
+[[searches]]
+name = "ref-pistonheads-v8-vantage-coupe"   # model-id=222, 99 cars on 2026-12-06
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=222"
+reference = true
+max_pages = 7
+
+[[searches]]
+name = "ref-pistonheads-v8-vantage-roadster"   # model-id=1161, 44 cars
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=1161"
+reference = true
+max_pages = 3
+
+[[searches]]
+name = "ref-pistonheads-vanquish"     # model-id=221, 71 cars
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=14&model-id=221"
+reference = true
+max_pages = 5
+
 # Cars to watch. You can also add them from the dashboard or with `python -m tracker watch add <url>`.
 # [[watchlist]]
 # url = "https://www.autotrader.co.uk/car-details/202611010000001"

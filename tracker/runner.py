@@ -97,7 +97,7 @@ class Tracker:
             fresh = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
             if kind != "new":
                 self._relisted(fresh, kind, search_name)
-            elif search and search.get("alert_new"):
+            elif search and search.get("alert_new") and not search.get("reference"):
                 db.add_event(conn, "new_listing", f"New: {label(fresh)} at {fmt_price(rec.price_gbp)} ({search_name})",
                              listing_id, vehicle_id, search_name, None, rec.price_gbp)
             self._check_target(fresh, None, rec.price_gbp)
@@ -448,6 +448,8 @@ def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[di
     result = RunResult(site)
     tracker = Tracker(conn, cfg, site, fetcher)
     sync_watchlist(conn, cfg)
+    # Reference searches go last, so if the site's page-load cap runs out it's their pages that are left unread.
+    searches = sorted(searches, key=lambda s: bool(s.get("reference")))
     try:
         for search in searches:
             try:
@@ -476,6 +478,21 @@ def run_site(conn: sqlite3.Connection, cfg: Config, site: str, searches: list[di
         result.page_loads = fetcher.loads
     tracker.age_missing()
     return result
+
+
+def search_due(conn: sqlite3.Connection, search: dict, now: datetime | None = None) -> bool:
+    """False while a search with `every_days = N` ran less than N days ago (with 3 hours' slack, so a daily
+    schedule that starts a little earlier doesn't skip a week). Searches without every_days are always due."""
+    days = search.get("every_days")
+    if not days:
+        return True
+    row = conn.execute(
+        "SELECT started_at FROM runs WHERE search_name = ? AND finished_at IS NOT NULL AND exit_code = 0 "
+        "ORDER BY id DESC LIMIT 1", (search["name"],)).fetchone()
+    if row is None:
+        return True
+    now = now or datetime.now(timezone.utc)
+    return datetime.fromisoformat(row["started_at"]) <= now - timedelta(days=float(days)) + timedelta(hours=3)
 
 
 def sync_watchlist(conn: sqlite3.Connection, cfg: Config) -> None:
