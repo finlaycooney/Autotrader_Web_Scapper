@@ -83,6 +83,8 @@ def test_example_config_has_the_new_cars():
     # AA Cars has a 335 model page
     assert by_car["BMW 335i (F30)"] == ["pistonheads-335i", "theaa-335i"]
     assert by_car["BMW 335i (E90)"] == ["pistonheads-335i-e90", "theaa-335i"]
+    assert by_car["Audi S4 (B8)"] == ["pistonheads-audi-s4", "parkers-audi-s4", "theaa-audi-s4", "classictrader-audi-s4",
+                                      "cazoo-audi-s4"]  # the Collecting Cars ones are off
     assert cfg.search("pistonheads-335i")["url"].endswith("fuel-type=PTL&make-id=17&model-id=1706")
     ph = get_adapter("pistonheads")
     assert ph.search_url(cfg.search("pistonheads-alpina-b3"), 1, ph.default_base_url) == \
@@ -321,3 +323,37 @@ def test_search_can_keep_several_cars(tmp_path):
     with pytest.raises(config.ConfigError, match="isn't a known car"):
         config.from_dict({"sites": {"collectingcars": {"terms": "allowed"}},
                           "searches": [{"name": "x", "site": "collectingcars", "car": ["BMW 335i (F30)", "Ford Escort"]}]})
+
+
+@pytest.mark.parametrize("title, year, car, version", [
+    ("Audi S4 3.0 TFSI V6 Saloon 4dr", 2011, "Audi S4 (B8)", "B8 Saloon"),
+    ("Audi B8.5 S4 Quattro", 2012, "Audi S4 (B8)", "B8.5 Saloon"),
+    ("Audi S4 3.0 TFSI V6 Estate 5dr S Tronic", 2015, "Audi S4 (B8)", "B8.5 Avant"),
+    ("Audi A4 S4 (2009/59) S4 TFSI Quattro Avant 5d S tronic", 2009, "Audi S4 (B8)", "B8 Avant"),
+    ("Audi A4 S4 (2011/61) S4 TFSI Quattro Saloon 4d S Tronic", 2011, "Audi S4 (B8)", "B8 Saloon"),
+    ("Audi A4 S4 Quattro Avant Black Edition 5d S Tronic", 2013, "Audi S4 (B8)", "B8.5 Avant"),
+    ("Audi S4 3.0 TFSI V6 Tiptronic quattro 5dr", 2016, cars.OTHER, None),    # a B9: 8-speed Tiptronic
+    ("Audi S4 3.0 TFSI V6 Saloon 4dr", 2017, cars.OTHER, None),               # B9, too late
+    ("Audi S4 2.7 S4 Avant Quattro 5d", 2001, cars.OTHER, None),              # B5
+    ("Audi S4 4.2 Cabriolet", 2006, cars.OTHER, None),                        # B7
+    ("Audi RS4 Avant 4.2 FSI quattro", 2013, cars.OTHER, None),
+    ("Audi S4 3.0 TDI V6 Saloon 4dr Diesel Tiptronic quattro", 2020, cars.OTHER, None),
+])
+def test_audi_s4_b8(title, year, car, version):
+    assert cars.classify(CARS, [title], year) == car
+    if version:
+        assert cars.by_name(CARS, car).split([title], year) == version
+
+
+def test_audi_s4_search_urls():
+    cfg = config.load(ROOT / "tracker.example.toml")
+    assert get_adapter("theaa").search_url(cfg.search("theaa-audi-s4"), 1, "https://www.theaa.com") == \
+        "https://www.theaa.com/used-cars/audi/s4"
+    assert get_adapter("cazoo").search_url(cfg.search("cazoo-audi-s4"), 1, "https://www.cazoo.co.uk") == \
+        "https://www.cazoo.co.uk/cars/audi/s4/"
+    assert get_adapter("classictrader").search_url(cfg.search("classictrader-audi-s4"), 1,
+                                                  "https://www.classic-trader.com").startswith(
+        "https://www.classic-trader.com/uk/cars/search/audi/s4")
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Audi", "model_id": "Audi S4"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=15&model-id=230"

@@ -409,7 +409,80 @@ car = "Aston Martin DB9"
 max_pages = 1
 alert_new = true
 
-# The tracked cars. These three are built in (tracker/cars.py); a [[cars]] entry with the same name changes
+# ---------------------------------------------------------------- Audi S4 B8/B8.5 (2026-12-06)
+# The 2009-2016 S4 with the 3.0 supercharged V6, saloon and Avant. Most S4s for sale are the later B9 (2017 on), so
+# these searches read every S4 the site files together and the car rules keep the B8/B8.5s. Car & Classic's robots.txt
+# is still behind a bot check, the Aston dealers don't sell Audis, and Carwow has no adapter yet.
+
+# PistonHeads: petrol S4s (make-id=15, model-id=230: 57 cars on 2026-12-06, about 4 pages; Avants are in it too).
+[[searches]]
+name = "pistonheads-audi-s4"
+site = "pistonheads"
+car = "Audi S4 (B8)"
+url = "https://www.pistonheads.com/buy/search?fuel-type=PTL&make-id=15&model-id=230"
+max_pages = 6
+alert_new = true
+
+# Parkers files the B8 as "Audi A4 S4 (09 - 15)", saloon and Avant on one page (7 cars on 2026-12-06, all shown).
+[[searches]]
+name = "parkers-audi-s4"
+site = "parkers"
+car = "Audi S4 (B8)"
+url = "https://www.parkers.co.uk/audi/a4/s4-2009/for-sale/"
+max_pages = 1
+alert_new = true
+
+# AA Cars: the latest few S4s of any generation (6 of 16 on 2026-12-06, all B9s that day).
+[[searches]]
+name = "theaa-audi-s4"
+site = "theaa"
+make = "Audi"
+model = "S4"               # /used-cars/audi/s4
+car = "Audi S4 (B8)"
+max_pages = 1
+alert_new = true
+
+# Classic Trader knows the S4 (/uk/cars/search/audi/s4) but had none for sale on 2026-12-06.
+[[searches]]
+name = "classictrader-audi-s4"
+site = "classictrader"
+make = "Audi"
+model = "S4"
+car = "Audi S4 (B8)"
+max_pages = 2
+alert_new = true
+
+# Cazoo: one page, /cars/audi/s4/ (allowed by robots.txt: two levels under /cars/, no query string). Not opened
+# from the cloud; it runs only in the daily run on Fin's Mac.
+[[searches]]
+name = "cazoo-audi-s4"
+site = "cazoo"
+make = "Audi"
+model = "S4"
+car = "Audi S4 (B8)"
+max_pages = 1
+alert_new = true
+
+# Collecting Cars: off for the same Cloudflare reason as the BMW searches.
+[[searches]]
+name = "collectingcars-audi-s4-live"
+enabled = false
+site = "collectingcars"
+query = "audi s4"
+car = "Audi S4 (B8)"
+max_pages = 2
+alert_new = true
+
+[[searches]]
+name = "collectingcars-audi-s4-sold"
+enabled = false
+site = "collectingcars"
+query = "audi s4"
+stage = "sold"
+car = "Audi S4 (B8)"
+max_pages = 3
+
+# The tracked cars. These five are built in (tracker/cars.py); a [[cars]] entry with the same name changes
 # just the fields it sets, and one with a new name adds a car. Words are matched as whole words, case ignored;
 # anything with regex characters is a regex.
 # [[cars]]

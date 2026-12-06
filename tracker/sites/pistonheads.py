@@ -22,6 +22,8 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
     the card text when it's missing. One coupe card was missed by the card text and is in the JSON.
 - Alpina is make-id=2904 (14 cars on 2026-12-04): B3 is model-id=3287 (6-7 cars), D3 is 2908 (3 cars). BMW is
   make-id=17 (about 17,000 cars, so a BMW search needs a model filter or a pasted URL).
+- Audi is make-id=15. The S4 is model-id=230 ("Search 104 cars" on /buy/audi/s4, 2026-12-06), every generation and
+  both bodies; with fuel-type=PTL, 57 cars (mostly B9s from 2017 on), so the car rules keep the B8/B8.5s.
 """
 from __future__ import annotations
 
@@ -41,10 +43,11 @@ log = logging.getLogger("tracker")
 
 # From the "Search N cars" links on the site's make and model pages (/buy/bmw, /buy/alpina/b3, ...), 2026-12-04.
 # PistonHeads files Alpinas as their own make, not under BMW.
-MAKE_IDS = {"aston martin": 14, "bmw": 17, "alpina": 2904}
+MAKE_IDS = {"aston martin": 14, "audi": 15, "bmw": 17, "alpina": 2904}
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
 # BMW has no 335 model: the F30 is "3 Series F30 [12-19]", model-id=1706, and fuel-type=PTL narrows it to petrol.
-MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908}
+MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908,
+             "audi s4": 230}  # every S4 generation, saloon and Avant together (no separate Avant model), 2026-12-06
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)
 PHONE_RE = re.compile(r"^\+?[\d\s]{9,}$")
