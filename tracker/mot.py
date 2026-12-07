@@ -389,8 +389,8 @@ def summarise(df: pd.DataFrame) -> Summary:
     rows = []
     for grp, g in per_car.groupby("grp"):
         row = {"group": grp, "cars": len(g), "median_age": g["age"].median(),
-               "median": g["highest"].median(), "p90": g["highest"].quantile(0.9),
-               "p99": g["highest"].quantile(0.99), "highest": g["highest"].max()}
+               "median": round(g["highest"].median()), "p90": round(g["highest"].quantile(0.9)),
+               "p99": round(g["highest"].quantile(0.99)), "highest": g["highest"].max()}
         for t in THRESHOLDS:
             row[f"passed_{t // 1000}k"] = (g["highest_pass"] >= t).mean()
             row[f"n_{t // 1000}k"] = int((g["highest_pass"] >= t).sum())
