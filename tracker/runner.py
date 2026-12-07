@@ -14,6 +14,7 @@ from .config import Config
 from .matching import find_or_create_vehicle
 from .robots import RobotsRefused
 from .sites import CarRecord, SiteAdapter, SiteRules, get_adapter
+from .sites.base import MIN_PRICE_GBP
 
 log = logging.getLogger("tracker")
 
@@ -70,6 +71,10 @@ class Tracker:
                seen_at: str | None = None) -> tuple[int, bool]:
         """Store one sighting. Returns (listing_id, is_new). seen_at defaults to now (an email or capture passes its time)."""
         conn, stamp = self.conn, seen_at or db.now()
+        if rec.price_gbp is not None and rec.price_gbp < MIN_PRICE_GBP:
+            log.warning("%s %s: ignoring a price of £%s (under £%s, so a misread or an opening bid).",
+                        rec.site, rec.url or rec.site_listing_id, rec.price_gbp, MIN_PRICE_GBP)
+            rec.price_gbp = None
         row = conn.execute(
             "SELECT * FROM listings WHERE site = ? AND site_listing_id = ?", (rec.site, rec.site_listing_id)
         ).fetchone()

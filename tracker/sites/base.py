@@ -6,6 +6,10 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
 
+# No car the tracker follows sells for less than this. A smaller figure is a misread (a "£30k" in a site's menu) or an
+# opening auction bid, so it's never stored as a price and never reaches the price model or the deal score.
+MIN_PRICE_GBP = 500
+
 TERMS_ALLOWED = "allowed"
 TERMS_STATUSES = ("allowed", "unchecked", "not allowed")
 

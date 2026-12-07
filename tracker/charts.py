@@ -15,6 +15,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from . import cars as carmod
+from .sites.base import MIN_PRICE_GBP
 
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"]  # same fixed order as the rest of the dashboard
 MUTED = "#9c9c9c"
@@ -414,10 +415,21 @@ class Fit:
     r2: float
 
 
+def asking_price(cars: pd.DataFrame) -> pd.Series:
+    """Whether each advert's price is a real asking price the model and the deal score can use: not a misread under
+    MIN_PRICE_GBP, and not a live auction's current bid (Collecting Cars), which is only a floor that rises until the
+    auction ends."""
+    price = pd.to_numeric(cars["price"], errors="coerce")
+    ok = price >= MIN_PRICE_GBP
+    if "subtitle" in cars:
+        ok &= ~cars["subtitle"].fillna("").astype(str).str.strip().str.lower().eq("current bid")
+    return ok
+
+
 def _per_car(cars: pd.DataFrame) -> pd.DataFrame:
     """A car advertised on two sites counts once, at its lower price, so it doesn't pull the model twice as hard."""
     d = cars.dropna(subset=["price", "year"])
-    d = d[d["price"] > 0]
+    d = d[asking_price(d)]
     if d.empty or "vehicle_id" not in d:
         return d
     return d.sort_values("price").drop_duplicates("vehicle_id")

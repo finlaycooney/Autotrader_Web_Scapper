@@ -71,10 +71,12 @@ def to_int(s: str) -> int:
 
 
 def first_price(text: str) -> int | None:
-    """The first £ figure that isn't a monthly finance payment."""
+    """The first £ figure that isn't a monthly finance payment or a rounded "£30k" (menus like "Car finance under
+    £30k" are never a car's price)."""
     text = re.sub(r"£[\s|]+(?=\d)", "£", text)  # "£ | 42,850.00" when the symbol is in its own element
     for m in PRICE_RE.finditer(text):
-        if not at.MONTHLY_RE.match(text[m.end():]):
+        after = text[m.end():]
+        if not at.MONTHLY_RE.match(after) and not re.match(r"\s?[kKmM]\b", after):
             return to_int(m.group(1))
     return None
 

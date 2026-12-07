@@ -230,7 +230,10 @@ def score(cars: pd.DataFrame, events: pd.DataFrame | None = None, settings: dict
                        cut_gbp=h["cut_gbp"], relisted=h["relisted"], stale=stale, ulez=ulez, excluded=written_off,
                        expected=np.nan, fair=np.nan, gap_gbp=np.nan, history_gbp=np.nan, room_gbp=np.nan, cost_gbp=np.nan,
                        score_gbp=np.nan, score_pct=np.nan)
-            if reliable and car["id"] in per_car.index and pd.notna(price) and price > 0:
+            usable = bool(charts.asking_price(group.loc[[idx]]).iloc[0])
+            if not usable and pd.notna(price) and car.get("subtitle") == "Current bid":
+                flags.append("Live auction: price is the current bid")
+            if reliable and usable and car["id"] in per_car.index:
                 expected = float(per_car.loc[car["id"], "expected"])
                 fair = expected * float(np.exp(hist_adj.get(car["id"], 0.0)))
                 room = price * s["room_pct"] / 100 if stale else 0.0

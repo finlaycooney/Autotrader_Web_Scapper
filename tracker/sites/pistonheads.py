@@ -163,6 +163,28 @@ class PistonHeads(CardSite):
         rec.subtitle = " · ".join(x for x in ["Price on application" if poa else None, spec_line] if x) or None
         return rec
 
+    # Advert pages are server-rendered with the advert's data in an escaped JSON stream, e.g.
+    # \"priceProps\":{\"price\":0,\"isPriceOnApplication\":true,...}. Checked on Fin's Mac on 2026-12-07.
+    # The page's first £ in the text is the menu's "Car finance under £30k", which was once stored as a £30 price for
+    # every "Price on application" car, so the price comes from that data, and a POA car has no price.
+    PRICE_PROPS_RE = re.compile(r'priceProps\\*"\s*:\s*\{([^{}]*)\}')
+
+    def parse_listing(self, html: str, final_url: str):
+        page = super().parse_listing(html, final_url)
+        if not page.gone:
+            m = self.PRICE_PROPS_RE.search(html)  # read from the raw page: parsing strips the scripts holding it
+            if m:
+                page.price_gbp = self.price_from_props(m.group(1))
+        return page
+
+    @staticmethod
+    def price_from_props(props: str) -> int | None:
+        props = props.replace('\\"', '"')
+        if re.search(r'"isPriceOn(?:Application|Auction)"\s*:\s*true', props):
+            return None
+        price = re.search(r'"price"\s*:\s*(\d+(?:\.\d+)?)', props)
+        return (int(float(price.group(1))) or None) if price else None
+
     # ------------------------------------------------------------------ "View more" (pages after the first)
     # PistonHeads ignores ?page= (a live run on 2026-12-04 got page 1 fifteen times). Its "View more" button asks
     # its GraphQL API for the next adverts instead: a GET to /api/graphql, which robots.txt allows (it disallows
