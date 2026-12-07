@@ -61,6 +61,15 @@ def main(argv=None) -> int:
     dl.add_argument("--car", help="Only this tracked car, e.g. \"Aston Martin DB9\"")
     dl.add_argument("--top", type=int, default=15)
 
+    ev = sub.add_parser("evaluate", help="Measure how accurate the expected price is on cars the model wasn't fitted on")
+    ev.add_argument("--model", default="current", help="Price model to score (see tracker/evaluate.py MODELS)")
+    ev.add_argument("--car", help="Only this tracked car")
+    ev.add_argument("--time-split", nargs="?", const="auto", metavar="DATE",
+                    help="Fit on cars on sale at DATE (default: when 3/4 of cars had been seen), predict later ones")
+    ev.add_argument("--include-gone", action="store_true", help="Leave-one-out over sold/removed cars too")
+    ev.add_argument("--min-price", type=int, default=0, metavar="GBP",
+                    help="Leave out adverts priced under this (misread prices), from fitting and scoring alike")
+    ev.add_argument("--csv", metavar="PATH", help="Also save each car's price and prediction here")
     sub.add_parser("status", help="Show what's tracked and the last runs")
     pr = sub.add_parser("probe", help="Load page 1 of a saved search, save the HTML to debug/ and show what was read. Stores nothing")
     pr.add_argument("search", help="Name of a saved search")
@@ -105,6 +114,8 @@ def main(argv=None) -> int:
         return cmd_details(conn, cfg, args)
     if args.command == "deals":
         return cmd_deals(conn, cfg, args)
+    if args.command == "evaluate":
+        return cmd_evaluate(conn, cfg, args)
     if args.command in ("capture", "import"):
         from . import capture
 
@@ -467,6 +478,43 @@ def cmd_deals(conn, cfg, args) -> int:
     if len(unscored):
         print(f"{len(unscored)} car(s) not scored: {thin} with too few comparable cars for their model, "
               f"{len(unscored) - thin} with no price or year.")
+    return 0
+
+
+def cmd_evaluate(conn, cfg, args) -> int:
+    import pandas as pd
+
+    from . import deals, evaluate
+
+    if args.model not in evaluate.MODELS:
+        sys.exit(f"Unknown model {args.model!r}. Known: {', '.join(evaluate.MODELS)}")
+    market = deals.load_market(conn, cfg.cars)
+    if args.car:
+        market = market[market["car"] == args.car]
+    low = market["price"] < max(args.min_price, 500)
+    if low.any() and not args.min_price:
+        print(f"Note: {int(low.sum())} advert(s) priced under £500, probably misread. They are in the fit, as they are "
+              f"for the deal score; add --min-price 500 to see accuracy without them.")
+    if args.min_price:
+        market = market[~(market["price"] < args.min_price)]
+    if market.empty:
+        print("No cars to evaluate.")
+        return 0
+    cutoff = None
+    if args.time_split:
+        cutoff = (evaluate.default_cutoff(market) if args.time_split == "auto"
+                  else pd.Timestamp(args.time_split, tz="UTC"))
+    res, table, base, what = evaluate.run(market, args.model, cutoff, args.include_gone)
+    print(what)
+    if res.empty:
+        print("Nothing to predict.")
+        return 0
+    print(evaluate.report(table, base))
+    print("avg £/% off: average miss; typical %: the middle car's miss; bias: + means the model guesses high; "
+          "median-price %: the naive 'every car is worth the median' guess, for comparison.")
+    if args.csv:
+        res.to_csv(args.csv, index=False)
+        print(f"Per-car results saved to {args.csv}")
     return 0
 
 
