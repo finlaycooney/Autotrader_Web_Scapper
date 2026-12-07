@@ -70,6 +70,11 @@ def main(argv=None) -> int:
     ev.add_argument("--min-price", type=int, default=0, metavar="GBP",
                     help="Leave out adverts priced under this (misread prices), from fitting and scoring alike")
     ev.add_argument("--csv", metavar="PATH", help="Also save each car's price and prediction here")
+    mo = sub.add_parser("mot", help="Read DVSA's MOT test results (open data) to see how many miles each tracked car "
+                                    "reaches. Streams about 5 GB a year; keeps only the tracked cars' tests")
+    mo.add_argument("--year", type=int, action="append", help="Year of tests to read (repeatable). Default: 2024, 2025")
+    mo.add_argument("--refresh", action="store_true", help="Read every month again, even ones already read")
+    mo.add_argument("--report", action="store_true", help="Just show the numbers from what's already been read")
     sub.add_parser("status", help="Show what's tracked and the last runs")
     pr = sub.add_parser("probe", help="Load page 1 of a saved search, save the HTML to debug/ and show what was read. Stores nothing")
     pr.add_argument("search", help="Name of a saved search")
@@ -116,6 +121,8 @@ def main(argv=None) -> int:
         return cmd_deals(conn, cfg, args)
     if args.command == "evaluate":
         return cmd_evaluate(conn, cfg, args)
+    if args.command == "mot":
+        return cmd_mot(conn, cfg, args)
     if args.command in ("capture", "import"):
         from . import capture
 
@@ -129,6 +136,19 @@ def main(argv=None) -> int:
             print(f"  skipped {e}")
         return 0 if out.ok else 1
     return 1
+
+
+def cmd_mot(conn, cfg, args) -> int:
+    from . import mot
+
+    if not args.report:
+        print(f"Reading DVSA MOT results ({mot.SOURCE_PAGE}), Open Government Licence v3.0. Only tests of these groups "
+              f"are kept: {', '.join(g.name for g in cfg.mot_groups)}")
+        t = mot.ingest(conn, cfg.mot_groups, args.year, refresh=args.refresh)
+        print(f"{t['files']} month(s) read, {t['skipped']} already up to date; {t['rows_kept']:,} of "
+              f"{t['rows_read']:,} tests kept.\n")
+    print(mot.report(mot.summary(conn)))
+    return 0
 
 
 def cmd_probe(cfg, args) -> int:

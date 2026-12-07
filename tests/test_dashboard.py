@@ -17,7 +17,7 @@ def demo_db(tmp_path_factory):
     return build(tmp_path_factory.mktemp("demo") / "demo.db")
 
 
-@pytest.mark.parametrize("page", ["Watchlist", "Car detail", "Market", "Charts", "Changes", "Runs"])
+@pytest.mark.parametrize("page", ["Watchlist", "Car detail", "Market", "Charts", "MOT mileage", "Changes", "Runs"])
 def test_page_renders(page, demo_db, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["dashboard.py", "--db", str(demo_db)])
     app = AppTest.from_file(str(ROOT / "dashboard.py"), default_timeout=60)
@@ -86,3 +86,25 @@ def test_fresh_database_opens_on_market_with_the_search_that_has_cars(tmp_path, 
     assert app.main.selectbox[0].value == "__every__"
     assert app.main.selectbox[0].options[1].startswith("pistonheads-db9")
     assert any(m.value == "2" for m in app.metric if m.label == "For sale now")
+
+
+def test_mot_page_with_data(tmp_path, monkeypatch):
+
+    from tracker import db as tdb, mot
+
+    path = build(tmp_path / "demo.db")
+    with tdb.connect(path) as c:
+        c.executescript(mot.SCHEMA)
+        rows = [(i, "BMW 335i (F30)" if i % 2 else "Mazda RX-8", i, "2025-01-05", "NT", "P" if i % 3 else "F",
+                 20_000 + 4_000 * i, "X", "PE", 2979, "2013-01-01", "2025/dft_test_result_extract_202501.csv")
+                for i in range(1, 60)]
+        c.executemany("INSERT INTO mot_tests VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        c.execute("INSERT INTO mot_files VALUES ('2025/dft_test_result_extract_202501.csv', 'x', 100, 59, '2026-12-07')")
+    monkeypatch.setattr(sys, "argv", ["dashboard.py", "--db", str(path)])
+    for car in ("BMW 335i (F30)", "All cars"):
+        app = AppTest.from_file(str(ROOT / "dashboard.py"), default_timeout=60)
+        app.session_state["page"] = "MOT mileage"
+        app.session_state["car"] = car
+        app.run()
+        assert not app.exception, [e.value for e in app.exception]
+        assert any("MOT mileage" in h.value for h in app.header)

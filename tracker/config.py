@@ -42,6 +42,7 @@ class Config:
     deals: dict = field(default_factory=dict)  # [deals] in tracker.toml; defaults are tracker.deals.DEFAULTS
     schedule: dict = field(default_factory=lambda: dict(SCHEDULE_DEFAULTS))
     archive: dict = field(default_factory=lambda: dict(ARCHIVE_DEFAULTS))
+    mot_groups: list = field(default_factory=list)  # [[mot_groups]]: which DVSA MOT rows are which car (tracker/mot.py)
 
     def car(self, name: str | None):
         return carmod.by_name(self.cars, name)
@@ -127,6 +128,12 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         cars = carmod.load(data.get("cars"))
     except (TypeError, ValueError) as e:
         raise ConfigError(str(e)) from None
+    from . import mot
+
+    try:
+        mot_groups = mot.load_groups(data.get("mot_groups"))
+    except (TypeError, ValueError) as e:
+        raise ConfigError(str(e)) from None
 
     searches = []
     names = set()
@@ -183,6 +190,7 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         deals=dict(data.get("deals") or {}),
         schedule={**SCHEDULE_DEFAULTS, **(data.get("schedule") or {})},
         archive=_archive(data.get("archive") or {}, base),
+        mot_groups=mot_groups,
     )
 
 
