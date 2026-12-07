@@ -53,6 +53,7 @@ def test_watch_button_adds_car(demo_db, monkeypatch):
     vid = app.session_state["car_vehicle"]
     watch[0].click().run()
     assert not app.exception
+    import sqlite3
 
     assert sqlite3.connect(demo_db).execute("SELECT 1 FROM watchlist WHERE vehicle_id = ?", (vid,)).fetchone()
 
