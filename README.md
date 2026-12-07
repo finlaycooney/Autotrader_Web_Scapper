@@ -138,6 +138,7 @@ Run every command from this folder.
 | `python -m tracker capture` | Records cars from the pages you open in Chrome, via the browser extension (see below) |
 | `python -m tracker import <file>` | Imports captures exported from the extension |
 | `python -m tracker deals` | The cars for sale with the best deal scores (`--car "Mazda MX-5 (NC)"` for one car) |
+| `python -m tracker evaluate` | How accurate the expected price is: each car priced by a model fitted without it, per car and overall, against a naive median guess. `--time-split` predicts newer adverts from older ones; `--min-price 500` leaves out misread prices; `--csv` saves every prediction |
 | `python -m tracker details` | Opens the advert page of cars already tracked that have no service history, owners or write-off status yet, once each (`--limit 40` pages per site by default, `--site`, `--search`). Only on sites with `allow_details = true` and pages robots.txt allows |
 | `python -m tracker status` | What's tracked and how the last runs went |
 | `python -m tracker probe pistonheads-db9-coupe` | Loads page 1 of one saved search, saves the HTML to `debug/`, and lists what it read. Stores nothing. Use it to check a new site or after a layout change |

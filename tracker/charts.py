@@ -508,6 +508,34 @@ def expected_prices(cars: pd.DataFrame) -> Fit | None:
                spread_pct=float(np.expm1(main["s"]) * 100), r2=main["r2"])
 
 
+def predict_prices(train: pd.DataFrame, test: pd.DataFrame) -> pd.Series:
+    """The expected_prices model fitted on `train` only, giving an expected price for each row of `test` (NaN where it
+    can't: too few cars to fit, or no year). Rows of `test` with a mileage use the mileage model when one can be
+    fitted, like expected_prices. Used by tracker.evaluate to measure the model on cars it hasn't seen."""
+    import numpy as np
+
+    out = pd.Series(np.nan, index=test.index, dtype=float)
+    d = _per_car(train)
+    if len(d) < MIN_FIT:
+        return out
+    year0 = float(d["year"].median())
+    versions = _versions(d)
+    base = _fit_one(d, year0, mileage=False, versions=versions)
+    if base is None:
+        return out
+    t = test[test["year"].notna()]
+    if t.empty:
+        return out
+    out.loc[t.index] = np.exp(_design(t, year0, False, versions) @ base["beta"])
+    known = d.dropna(subset=["mileage"])
+    rich_versions = [v for v in versions if (known["body"] == v).any()]
+    rich = _fit_one(known, year0, mileage=True, versions=rich_versions) if len(known) >= MILEAGE_MIN else None
+    tm = t[t["mileage"].notna()]
+    if rich is not None and not tm.empty:
+        out.loc[tm.index] = np.exp(_design(tm, year0, True, rich_versions) @ rich["beta"])
+    return out
+
+
 def _version_term(d: pd.DataFrame, versions: list[str]) -> str:
     """'Coupe or Volante' for a DB9; otherwise 'version (NC1 Roadster, NC2 Roadster Coupe, ...)'."""
     base = d["body"].fillna("").value_counts().index[0]
