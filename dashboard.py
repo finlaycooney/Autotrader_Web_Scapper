@@ -301,6 +301,9 @@ def page_car():
     with left:
         facts = {
             "Mileage": f"{int(r['last_mileage']):,}" if not pd.isna(r["last_mileage"]) else "–",
+            "Miles for its age": mot.mileage_note(
+                None if pd.isna(p := mileage_percentiles(cars.iloc[[idx]][["car", "year", "fuel", "last_mileage"]]).iloc[0])
+                else p) or None,
             "Fuel": r["fuel"], "Full service history": r["full_service_history"],
             "Write-off": r["write_off_category"], "Previous owners": r["previous_owners"],
             "Distance": f"{r['distance_miles']:.0f} miles" if not pd.isna(r["distance_miles"]) else None,
@@ -312,6 +315,7 @@ def page_car():
             hide_index=True, width="stretch")
         if r["url"]:
             st.link_button("Open the advert", r["url"])
+        mot_history_block(int(r["vehicle_id"]))
     with right:
         with st.container(border=True):
             vid = int(r["vehicle_id"])
@@ -433,6 +437,7 @@ def page_market():
     view["site"] = view["site"].map(charts.site_name)
     view["status"] = view["status"].map(STATUS_LABEL).fillna(view["status"])
     view["watched"] = view["watched"].astype(bool)
+    view["miles_pct"] = mileage_percentiles(table[["car", "year", "fuel", "last_mileage"]]).to_numpy()
     st.caption("**Deal score** is how many pounds under a fair price a car is: the expected price for its year, version "
                "and mileage (from the other cars for sale), adjusted for service history and owners once enough cars "
                "show them, plus a little negotiation room for cars listed a long time or cut twice, minus known costs "
@@ -441,7 +446,7 @@ def page_market():
         view.sort_values(["score_gbp", "last_price"], ascending=[False, True], na_position="last"), hide_index=True,
         width="stretch",
         column_order=["name", "score_gbp", "score_pct", "last_price", "fair", "flags", "site", "subtitle", "change",
-                      "last_mileage", "days_listed", "seller_type", "seller_location", "status", "watched", "url"],
+                      "last_mileage", "miles_pct", "days_listed", "seller_type", "seller_location", "status", "watched", "url"],
         column_config={
             "score_gbp": st.column_config.NumberColumn("Deal score (£)", format="localized",
                                                        help="Pounds under a fair price; higher is better"),
@@ -451,6 +456,10 @@ def page_market():
             "name": "Car", "subtitle": "Variant", "last_price": st.column_config.NumberColumn("Price (£)", format="localized"),
             "change": st.column_config.NumberColumn("Change since first seen (£)", format="localized"),
             "last_mileage": st.column_config.NumberColumn("Mileage", format="localized"), "days_listed": "Days listed",
+            "miles_pct": st.column_config.ProgressColumn(
+                "Miles for age", min_value=0, max_value=100, format="%.0f",
+                help="Where the mileage sits among cars of the same age at their MOT (0 lowest, 100 highest). "
+                     "Under 10 is low for its age, over 90 high. Needs `python -m tracker mot`."),
             "site": "Site", "seller_type": "Seller", "seller_location": "Town", "status": "Status", "watched": "Watched",
             "url": st.column_config.LinkColumn("Advert", display_text="Open"),
         },
@@ -636,6 +645,69 @@ def _mot_summary(db: str, _stamp: str) -> mot.Summary:
         return mot.summary(c)
 
 
+@st.cache_data(ttl=600)
+def _mot_extras(db: str, _stamp: str):
+    with tdb.connect(Path(db)) as c:
+        t = mot.tests(c)
+        return mot.mileage_by_age(t), mot.survival(t)
+
+
+def mot_stamp() -> str | None:
+    if q("SELECT name FROM sqlite_master WHERE name = 'mot_files'").empty:
+        return None
+    return q("SELECT MAX(read_at) AS t FROM mot_files")["t"].iloc[0]
+
+
+def mileage_percentiles(df: pd.DataFrame) -> pd.Series:
+    """Where each advert's mileage sits among MOT'd cars of its age (0-100), or NaN without MOT data."""
+    stamp = mot_stamp()
+    if not stamp or df.empty:
+        return pd.Series(float("nan"), index=df.index)
+    by_age, _ = _mot_extras(str(DB), str(stamp))
+    return mot.advert_mileage_percentiles(df, mot.TypicalMileage(by_age), MOT_GROUPS)
+
+
+def mot_history_block(vehicle_id: int):
+    """The car's own MOT record (DVSA MOT History API), when its reg is known."""
+    from tracker import mot_history as mh
+
+    reg = q("SELECT reg FROM vehicles WHERE id = ?", (vehicle_id,))
+    reg = reg["reg"].iloc[0] if not reg.empty else None
+    if not reg:
+        return
+    with tdb.connect(DB) as c:
+        rec = mh.cached(c, reg)
+    with st.expander(f"MOT history ({reg})", expanded=rec is not None):
+        if rec is None:
+            if mh.credentials() is None:
+                st.caption("Needs a free MOT History API key: see tracker/mot_history.py. Then "
+                           f"`python -m tracker mot-history {reg}` or the button here.")
+                return
+            if not st.button("Check MOT history", key=f"moth_{vehicle_id}"):
+                return
+            try:
+                with tdb.connect(DB) as c:
+                    rec = mh.lookup(c, reg)
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Lookup failed: {e}")
+                return
+            if rec is None:
+                st.info("No MOT record for this reg.")
+                return
+        chk = mh.check(rec)
+        for f in chk.flags:
+            st.warning(f, icon="⚠️")
+        if not chk.flags:
+            st.success("No warning signs: the mileage only goes up and there are no long gaps.")
+        if chk.miles_per_year:
+            st.caption(f"About {chk.miles_per_year:,.0f} miles a year.")
+        st.dataframe(pd.DataFrame([{"Date": t["date"], "Result": t["result"], "Miles": t["miles"],
+                                    "Fails": "; ".join(t["fails"]), "Advisories": "; ".join(t["advisories"])}
+                                   for t in reversed(chk.tests)]),
+                     hide_index=True, width="stretch",
+                     column_config={"Miles": st.column_config.NumberColumn(format="localized")})
+
+
 def page_mot():
     car = chosen_car()
     st.header(f"MOT mileage: {car}")
@@ -720,6 +792,75 @@ def page_mot():
                           legend=dict(orientation="h", y=-0.2))
         st.plotly_chart(fig, width="stretch")
         st.caption("Bands with fewer than 20 tests are left out.")
+
+    by_age, surv = _mot_extras(str(DB), str(files["read_at"].max()))
+    pick = st.selectbox("Car for the details below", list(ov["group"]), key="mot_group") if len(ov) > 1 \
+        else ov["group"].iloc[0]
+
+    st.subheader(f"What fails: {pick}")
+    with tdb.connect(DB) as c:
+        fails = mot.failure_reasons(c, pick, "fail")
+        advis = mot.failure_reasons(c, pick, "advisory", top=8)
+    if fails.empty:
+        st.info("No failure items yet. Run `python -m tracker mot` (it reads the failure items after the results).")
+    else:
+        cfg = {"reason": "Reason", "section": "Part of the test",
+               "share": st.column_config.NumberColumn("Of all MOTs", format="percent",
+                                                      help="Share of first tests (not retests) with this item"),
+               "median_miles": st.column_config.NumberColumn("Typical miles", format="localized",
+                                                             help="Median odometer reading when it was found"),
+               "share_under_100k": st.column_config.NumberColumn("Under 100k", format="percent"),
+               "share_over_100k": st.column_config.NumberColumn("Over 100k", format="percent"),
+               "tests": st.column_config.NumberColumn("Tests", format="localized")}
+        st.dataframe(fails, hide_index=True, width="stretch", column_config=cfg)
+        st.markdown("**Commonest advisories** (things to look at when viewing a car)")
+        st.dataframe(advis, hide_index=True, width="stretch", column_config=cfg)
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Miles for age")
+        a = by_age[by_age["grp"] == pick]
+        if a.empty:
+            st.info("Too few cars to show.")
+        else:
+            fig = go.Figure()
+            fig.add_trace(go.Scatter(x=a["age"], y=a["q90"], mode="lines", line=dict(width=0), showlegend=False,
+                                     hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=a["age"], y=a["q10"], mode="lines", line=dict(width=0), fill="tonexty",
+                                     fillcolor="rgba(37,125,224,0.18)", name="Middle 80% of cars",
+                                     hovertemplate="%{x} years: 10%% under %{y:,} miles<extra></extra>"))
+            fig.add_trace(go.Scatter(x=a["age"], y=a["q50"], mode="lines+markers", line=dict(color=SERIES[0]),
+                                     name="Median", customdata=a[["miles_per_year", "cars", "q90"]],
+                                     hovertemplate="%{x} years: median %{y:,} miles, 10% over %{customdata[2]:,}"
+                                                   "<br>about %{customdata[0]:,} a year (%{customdata[1]:,} cars)"
+                                                   "<extra></extra>"))
+            fig.update_layout(height=340, margin=dict(l=10, r=10, t=10, b=10), xaxis=dict(title="Age (years)"),
+                              yaxis=dict(title="Miles at latest MOT", tickformat=","),
+                              legend=dict(orientation="h", y=-0.25))
+            st.plotly_chart(fig, width="stretch")
+            mid = a.iloc[(a["age"] - a["age"].median()).abs().argmin()]
+            st.caption(f"Typically about {int(mid['miles_per_year']):,} miles a year. Adverts outside the shaded band "
+                       "are flagged on the Market page.")
+    with right:
+        st.subheader("Still on the road")
+        sv = surv[surv["grp"] == pick]
+        if sv.empty:
+            st.info("Needs two whole years of MOT data.")
+        else:
+            o = mot.survival_overall(sv).iloc[0]
+            y = int(sv["year"].iloc[0])
+            sv = sv[sv["tested"] >= 10]
+            fig = go.Figure(go.Bar(x=sv["first_year"], y=sv["share_back"], marker_color=SERIES[1],
+                                   customdata=sv[["tested", "back"]],
+                                   hovertemplate="First used %{x}: %{y:.0%} back (%{customdata[1]:,} of "
+                                                 "%{customdata[0]:,})<extra></extra>"))
+            fig.update_layout(height=340, margin=dict(l=10, r=10, t=10, b=10),
+                              yaxis=dict(title=f"MOT'd in {y}, back in {y + 1}", tickformat=".0%", range=[0, 1]),
+                              xaxis=dict(title="First used"))
+            st.plotly_chart(fig, width="stretch")
+            st.caption(f"Of {int(o['tested']):,} cars MOT'd in Jan–Oct {y}, {o['share_back']:.0%} came back for an MOT "
+                       f"in {y + 1}. The rest were most likely scrapped, written off or laid up. Years with fewer than "
+                       "10 cars are left out.")
 
     notes = [f"**{g.name}**: {g.note}" for g in groups if g.note and g.name in set(ov["group"])]
     with st.expander("Which DVSA records count as which car"):

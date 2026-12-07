@@ -75,6 +75,12 @@ def main(argv=None) -> int:
     mo.add_argument("--year", type=int, action="append", help="Year of tests to read (repeatable). Default: 2024, 2025")
     mo.add_argument("--refresh", action="store_true", help="Read every month again, even ones already read")
     mo.add_argument("--report", action="store_true", help="Just show the numbers from what's already been read")
+    mo.add_argument("--no-items", action="store_true", help="Skip the failure and advisory items (about 4.4 GB a year)")
+    mh = sub.add_parser("mot-history", help="One car's full MOT record by reg, from DVSA's MOT History API "
+                                            "(needs a free API key: see tracker/mot_history.py)")
+    mh.add_argument("reg", nargs="*", help="Registration(s)")
+    mh.add_argument("--watchlist", action="store_true", help="Every watched car whose reg is known")
+    mh.add_argument("--refresh", action="store_true", help="Ask the API even if checked in the last 30 days")
     sub.add_parser("status", help="Show what's tracked and the last runs")
     pr = sub.add_parser("probe", help="Load page 1 of a saved search, save the HTML to debug/ and show what was read. Stores nothing")
     pr.add_argument("search", help="Name of a saved search")
@@ -123,6 +129,8 @@ def main(argv=None) -> int:
         return cmd_evaluate(conn, cfg, args)
     if args.command == "mot":
         return cmd_mot(conn, cfg, args)
+    if args.command == "mot-history":
+        return cmd_mot_history(conn, args)
     if args.command in ("capture", "import"):
         from . import capture
 
@@ -144,11 +152,37 @@ def cmd_mot(conn, cfg, args) -> int:
     if not args.report:
         print(f"Reading DVSA MOT results ({mot.SOURCE_PAGE}), Open Government Licence v3.0. Only tests of these groups "
               f"are kept: {', '.join(g.name for g in cfg.mot_groups)}")
-        t = mot.ingest(conn, cfg.mot_groups, args.year, refresh=args.refresh)
-        print(f"{t['files']} month(s) read, {t['skipped']} already up to date; {t['rows_kept']:,} of "
-              f"{t['rows_read']:,} tests kept.\n")
+        t = mot.ingest(conn, cfg.mot_groups, args.year, refresh=args.refresh, items=not args.no_items)
+        print(f"{t['files']} file(s) read, {t['skipped']} already up to date; {t['rows_kept']:,} tests and "
+              f"{t['items_kept']:,} failure/advisory items kept.\n")
     print(mot.report(mot.summary(conn)))
     return 0
+
+
+def cmd_mot_history(conn, args) -> int:
+    from . import mot_history as mh
+
+    regs = list(args.reg)
+    if args.watchlist:
+        regs += [r[0] for r in conn.execute("SELECT DISTINCT v.reg FROM watchlist w JOIN vehicles v ON v.id = w.vehicle_id "
+                                            "WHERE v.reg IS NOT NULL AND v.reg != ''")]
+    if not regs:
+        sys.exit("Give a registration, or --watchlist.")
+    try:
+        client = mh.Client()
+    except mh.NotConfigured as e:
+        sys.exit(str(e))
+    code = 0
+    for reg in dict.fromkeys(mh.normalise(r) for r in regs):
+        try:
+            rec = mh.lookup(conn, reg, client, max_age_days=0 if args.refresh else 30)
+        except Exception as e:  # noqa: BLE001 - one bad reg shouldn't stop the rest
+            print(f"{reg}: lookup failed ({e})")
+            code = 1
+            continue
+        print(mh.describe(mh.check(rec)) if rec else f"{reg}: no MOT record (too new, or not a GB reg)")
+        print()
+    return code
 
 
 def cmd_probe(cfg, args) -> int:
