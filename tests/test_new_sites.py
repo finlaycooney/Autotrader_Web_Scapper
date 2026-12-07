@@ -234,6 +234,11 @@ def test_theaa_urls():
     assert a.search_url({"make": "BMW", "model": "3 Series 335"}, 1, a.default_base_url) == \
         "https://www.theaa.com/used-cars/bmw/3-series/335"
     assert a.search_url({"make": "BMW", "model": "Alpina"}, 2, a.default_base_url) == "https://www.theaa.com/used-cars/bmw/alpina"
+    # letter-number models lose the hyphen (/used-cars/mazda/mx-5 is a 404)
+    assert a.search_url({"make": "Mazda", "model": "MX-5"}, 1, a.default_base_url) == "https://www.theaa.com/used-cars/mazda/mx5"
+    assert a.search_url({"make": "Mazda", "model": "RX-8"}, 1, a.default_base_url) == "https://www.theaa.com/used-cars/mazda/rx8"
+    assert a.search_url({"make": "Mazda", "model": "MX-5 RF"}, 1, a.default_base_url) == "https://www.theaa.com/used-cars/mazda/mx5-rf"
+    assert a.search_url({"make": "Audi", "model": "S4"}, 1, a.default_base_url) == "https://www.theaa.com/used-cars/audi/s4"
 
 
 def test_theaa_db9_cards():
@@ -246,6 +251,14 @@ def test_theaa_db9_cards():
     assert (r.seller_name, r.seller_location, r.seller_type) == ("Imperial Prestige Hornchurch", "Hornchurch", "Dealer")
     assert len(kept(records, "Aston Martin DB9")) == 3
     assert a.partial_results(fixture("theaa_db9.html"), records)  # a model page only shows the latest cars
+
+
+def test_theaa_finance_cards_use_the_cash_price_not_the_monthly_one():
+    _, records, _ = parse("theaa", "theaa_audi_s4.html", {"make": "Audi", "model": "S4"})
+    assert len(records) == 7
+    prices = {r.site_listing_id: r.price_gbp for r in records}
+    assert all(p > 5000 for p in prices.values()), prices  # "From £400 p/m £18,295" is £18,295
+    assert 18295 in prices.values()
 
 
 def test_theaa_alpina_page_has_no_b3_or_d3_today():

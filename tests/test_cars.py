@@ -390,7 +390,7 @@ def test_mazda_mx5_nc(title, year, car, version):
 def test_mazda_mx5_search_urls():
     cfg = config.load(ROOT / "tracker.example.toml")
     assert get_adapter("theaa").search_url(cfg.search("theaa-mx5"), 1, "https://www.theaa.com") == \
-        "https://www.theaa.com/used-cars/mazda/mx-5"
+        "https://www.theaa.com/used-cars/mazda/mx5"
     assert get_adapter("cazoo").search_url(cfg.search("cazoo-mx5"), 1, "https://www.cazoo.co.uk") == \
         "https://www.cazoo.co.uk/cars/mazda/mx-5/"
     assert get_adapter("classictrader").search_url(cfg.search("classictrader-mx5-nc"), 1,
@@ -445,7 +445,7 @@ def test_mazda_rx8(title, year, car, version):
 def test_mazda_rx8_urls():
     cfg = config.load(ROOT / "tracker.example.toml")
     assert get_adapter("theaa").search_url(cfg.search("theaa-rx8"), 1, "https://www.theaa.com") == \
-        "https://www.theaa.com/used-cars/mazda/rx-8"
+        "https://www.theaa.com/used-cars/mazda/rx8"
     assert get_adapter("cazoo").search_url(cfg.search("cazoo-rx8"), 1, "https://www.cazoo.co.uk") == \
         "https://www.cazoo.co.uk/cars/mazda/rx-8/"
     ph = get_adapter("pistonheads")
