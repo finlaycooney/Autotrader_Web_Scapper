@@ -8,7 +8,8 @@ read on 2026-12-04 from Fin's Mac:
 
 So the tracker reads the model pages, which are allowed but show only the latest few cars for that model
 (captured 2026-12-04: /used-cars/bmw/alpina 6 of 8 cars, /used-cars/aston-martin/db9 3, /used-cars/bmw/3-series
-15 of 1,795). /used-cars/bmw/3-series/335 is a 335 model page in the same style. These pages have no page links,
+15 of 1,795). /used-cars/bmw/3-series/335 is a 335 model page in the same style. Letter-number model names lose
+their hyphen in the path: MX-5 is /used-cars/mazda/mx5, RX-8 /used-cars/mazda/rx8. These pages have no page links,
 so a run never counts as complete and cars that drop off the page aren't marked missing or sold. AA Cars mostly
 adds new arrivals and prices for cars that aren't elsewhere.
 
@@ -24,13 +25,19 @@ import re
 from bs4 import BeautifulSoup
 
 from .base import CarRecord, jsonld_list_items
-from .generic import CardSite, clean_title
+from .generic import CardSite, clean_title, first_price
 
 COUNT_RE = re.compile(r"\bView\s+([\d,]+)\s+Used\b", re.I)
 
 
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def model_slug(s: str) -> str:
+    """AA Cars drops the hyphen in letter-number model names: MX-5 is /mx5, RX-8 /rx8, MX-5 RF /mx5-rf
+    (/used-cars/mazda/mx-5 is a 404, seen 2026-12-06). Number-word names keep theirs: 3 Series is /3-series."""
+    return re.sub(r"(?<=[a-z])-(?=\d)", "", slug(s))
 
 
 class TheAA(CardSite):
@@ -46,7 +53,7 @@ class TheAA(CardSite):
         make = slug(search.get("make") or self.make_default)
         model = search.get("model") or ""
         m = re.fullmatch(r"(.*?)\s+(\d{3}[a-z]?)", model.strip(), re.I)
-        parts = [slug(m.group(1)), m.group(2).lower()] if m else ([slug(model)] if model else [])
+        parts = [model_slug(m.group(1)), m.group(2).lower()] if m else ([model_slug(model)] if model else [])
         return "/used-cars/" + "/".join([make] + parts), []
 
     def search_url(self, search: dict, page: int, base_url: str) -> str:
@@ -64,6 +71,10 @@ class TheAA(CardSite):
 
     def refine(self, rec: CarRecord, card, text: str) -> None:
         rec.seller_type = "Dealer"
+        # finance cards (li.stock-card) put "From £400 p/m" before the cash price; take the cash price
+        cash = card.select_one(".card-price > strong.price")
+        if cash and card.select_one(".monthly-price"):
+            rec.price_gbp = first_price(cash.get_text(" ", strip=True))
         dealer = card.select_one(".dealer")
         if dealer:
             rec.seller_name = dealer.get_text(" ", strip=True)
