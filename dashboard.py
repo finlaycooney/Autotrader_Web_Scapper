@@ -18,6 +18,7 @@ import streamlit as st
 from tracker import cars as carmod
 from tracker import charts
 from tracker import deals
+from tracker import mot
 from tracker import db as tdb
 from tracker.demo import DEMO_SEARCH
 
@@ -30,8 +31,9 @@ st.set_page_config(page_title="Car price tracker", page_icon="🚗", layout="wid
 
 # ------------------------------------------------------------------ data
 
-def settings() -> tuple[Path, list, dict]:
-    """The database to show, the tracked cars (from tracker.toml's [[cars]], or the built-in ones) and [deals]."""
+def settings() -> tuple[Path, list, dict, list]:
+    """The database to show, the tracked cars (from tracker.toml's [[cars]], or the built-in ones), [deals] and the
+    MOT groups ([[mot_groups]])."""
     p = argparse.ArgumentParser()
     p.add_argument("--db")
     p.add_argument("--config", default="tracker.toml")
@@ -42,10 +44,11 @@ def settings() -> tuple[Path, list, dict]:
 
         cfg = config.load(args.config)
     db = Path(args.db) if args.db else cfg.database if cfg else Path("data/cars.db")
-    return db, (cfg.cars if cfg else list(carmod.DEFAULT_CARS)), (cfg.deals if cfg else {})
+    return (db, (cfg.cars if cfg else list(carmod.DEFAULT_CARS)), (cfg.deals if cfg else {}),
+            (cfg.mot_groups if cfg else list(mot.DEFAULT_GROUPS)))
 
 
-DB, CARS, CFG_DEALS = settings()
+DB, CARS, CFG_DEALS, MOT_GROUPS = settings()
 ALL_CARS = "All cars"
 
 
@@ -627,10 +630,112 @@ def page_charts():
         })
 
 
+@st.cache_data(ttl=600)
+def _mot_summary(db: str, _stamp: str) -> mot.Summary:
+    with tdb.connect(Path(db)) as c:
+        return mot.summary(c)
+
+
+def page_mot():
+    car = chosen_car()
+    st.header(f"MOT mileage: {car}")
+    files = q("SELECT file, rows_read, rows_kept, read_at FROM mot_files ORDER BY file") if not q(
+        "SELECT name FROM sqlite_master WHERE name = 'mot_files'").empty else pd.DataFrame()
+    if files.empty:
+        st.info("No MOT data yet. Run `python -m tracker mot` (it streams about 5 GB a year from DVSA and keeps only "
+                "the tracked cars' tests, a few MB).")
+        return
+    s = _mot_summary(str(DB), str(files["read_at"].max()))
+    groups = [g for g in MOT_GROUPS if car in (ALL_CARS, g.car, g.name)]
+    if not groups:
+        st.info(f"No MOT group for {car}. Add one with [[mot_groups]] in tracker.toml (see tracker/mot.py).")
+        groups = MOT_GROUPS
+    names = [g.name for g in groups]
+    ov = s.overview[s.overview["group"].isin(names)].copy()
+    if ov.empty:
+        st.info("No MOT tests for this car yet. Run `python -m tracker mot` again after changing [[mot_groups]].")
+        return
+
+    months = files["file"].str.extract(r"(\d{6})")[0].dropna().sort_values()
+    span = f"{months.iloc[0][:4]}-{months.iloc[0][4:]} to {months.iloc[-1][:4]}-{months.iloc[-1][4:]}" if len(months) else ""
+    st.caption(f"Every MOT test in Great Britain {span}, from DVSA's anonymised MOT data "
+               f"([source]({mot.SOURCE_PAGE}), Open Government Licence v3.0). These are the cars still on the road "
+               "and being tested: cars scrapped earlier aren't in it, and young cars haven't had time to rack up miles.")
+
+    if len(ov) == 1:
+        r = ov.iloc[0]
+        m = st.columns(5)
+        m[0].metric("Cars tested", f"{int(r['cars']):,}", help=f"Median age {r['median_age']:.1f} years")
+        m[1].metric("Median highest reading", f"{r['median']:,.0f}")
+        m[2].metric("Passed an MOT over 100k", f"{r['passed_100k']:.0%}", help=f"{int(r['n_100k']):,} cars")
+        m[3].metric("Over 150k", f"{r['passed_150k']:.1%}", help=f"{int(r['n_150k']):,} cars")
+        m[4].metric("Over 200k", f"{r['passed_200k']:.1%}", help=f"{int(r['n_200k']):,} cars")
+
+    view = ov[["group", "cars", "median_age", "median", "p90", "highest", "passed_100k", "passed_150k", "passed_200k",
+               "fail_rate"]].sort_values("passed_150k", ascending=False)
+    pct = lambda label, help_=None: st.column_config.NumberColumn(label, format="percent", help=help_)  # noqa: E731
+    st.dataframe(view, hide_index=True, width="stretch", column_config={
+        "group": "Car", "cars": st.column_config.NumberColumn("Cars tested", format="localized"),
+        "median_age": st.column_config.NumberColumn("Median age (yrs)", format="%.1f"),
+        "median": st.column_config.NumberColumn("Median miles", format="localized",
+                                                help="Each car's highest odometer reading; the median of those"),
+        "p90": st.column_config.NumberColumn("Top 10% reach", format="localized"),
+        "highest": st.column_config.NumberColumn("Highest", format="localized"),
+        "passed_100k": pct("Passed >100k", "Share of cars that passed an MOT with over 100,000 miles"),
+        "passed_150k": pct("Passed >150k"), "passed_200k": pct("Passed >200k"),
+        "fail_rate": pct("First-test fail rate", "Share of first tests (not retests) failed, including those fixed "
+                                                 "and passed on the day (PRS)"),
+    })
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("How far they've gone")
+        fig = go.Figure()
+        hi = s.highest[s.highest["grp"].isin(ov["group"])]
+        for i, name in enumerate(ov["group"]):
+            h = hi[hi["grp"] == name]["highest"]
+            fig.add_trace(go.Histogram(x=h, name=name, xbins=dict(start=0, end=mot.MAX_MILES, size=10_000),
+                                       histnorm="percent", marker_color=SERIES[i % len(SERIES)],
+                                       opacity=0.75 if len(ov) > 1 else 1,
+                                       hovertemplate="%{x} miles: %{y:.1f}% of cars<extra>" + name + "</extra>"))
+        top = float(hi["highest"].quantile(0.995)) if not hi.empty else 200_000
+        fig.update_layout(barmode="overlay", height=360, margin=dict(l=10, r=10, t=10, b=10),
+                          xaxis=dict(title="Highest odometer reading (miles)", range=[0, max(top, 200_000)]),
+                          yaxis=dict(title="% of cars"), legend=dict(orientation="h", y=-0.2))
+        for t in mot.THRESHOLDS:
+            fig.add_vline(x=t, line=dict(color=MUTED, dash="dot", width=1))
+        st.plotly_chart(fig, width="stretch")
+    with right:
+        st.subheader("First-test fail rate by mileage")
+        b = s.bands[s.bands["grp"].isin(ov["group"])]
+        fig = go.Figure()
+        for i, name in enumerate(ov["group"]):
+            g = b[(b["grp"] == name) & (b["tests"] >= 20)]
+            fig.add_trace(go.Bar(x=g["band"].astype(str), y=g["fail_rate"], name=name, customdata=g["tests"],
+                                 marker_color=SERIES[i % len(SERIES)],
+                                 hovertemplate="%{x}: %{y:.0%} failed (%{customdata:,} tests)<extra>" + name + "</extra>"))
+        fig.update_layout(barmode="group", height=360, margin=dict(l=10, r=10, t=10, b=10),
+                          yaxis=dict(title="Failed first test", tickformat=".0%"),
+                          xaxis=dict(categoryorder="array", categoryarray=mot.BAND_LABELS),
+                          legend=dict(orientation="h", y=-0.2))
+        st.plotly_chart(fig, width="stretch")
+        st.caption("Bands with fewer than 20 tests are left out.")
+
+    notes = [f"**{g.name}**: {g.note}" for g in groups if g.note and g.name in set(ov["group"])]
+    with st.expander("Which DVSA records count as which car"):
+        st.markdown("DVSA's model names are loose (most 335is are just '3 SERIES'), so cars are picked by make, model "
+                    "name, fuel, engine size and first-use year. Change these with [[mot_groups]] in tracker.toml.")
+        for n in notes:
+            st.markdown(f"- {n}")
+        st.dataframe(files, hide_index=True, column_config={
+            "file": "Month read", "rows_read": st.column_config.NumberColumn("Tests read", format="localized"),
+            "rows_kept": st.column_config.NumberColumn("Kept", format="localized"), "read_at": "Read at"})
+
+
 # ------------------------------------------------------------------ layout
 
 PAGES = {"Watchlist": page_watchlist, "Car detail": page_car, "Market": page_market, "Charts": page_charts,
-         "Changes": page_changes, "Runs": page_runs}
+         "MOT mileage": page_mot, "Changes": page_changes, "Runs": page_runs}
 
 if "page" not in st.session_state and DB.exists():
     # Open on the watchlist once something is watched; until then the Market page is where the cars are.
