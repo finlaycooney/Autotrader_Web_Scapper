@@ -143,7 +143,8 @@ def from_dict(data: dict, path: Path | None = None) -> Config:
         s.setdefault("max_pages", 5)
         s.setdefault("details", False)
         s.setdefault("alert_new", False)
-        for name in ([s["car"]] if isinstance(s.get("car"), str) else s.get("car") or []):
+        named = [x for key in ("car", "alert_car") for x in ([s[key]] if isinstance(s.get(key), str) else s.get(key) or [])]
+        for name in named:
             if not carmod.by_name(cars, name):
                 raise ConfigError(f"Search '{s['name']}' names car '{name}', which isn't a known car. "
                                   f"Known: {', '.join(c.name for c in cars)} (add others with [[cars]]).")

@@ -97,7 +97,7 @@ class Tracker:
             fresh = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
             if kind != "new":
                 self._relisted(fresh, kind, search_name)
-            elif search and search.get("alert_new") and not search.get("reference"):
+            elif search and search.get("alert_new") and self._alert_wanted(rec, search):
                 db.add_event(conn, "new_listing", f"New: {label(fresh)} at {fmt_price(rec.price_gbp)} ({search_name})",
                              listing_id, vehicle_id, search_name, None, rec.price_gbp)
             self._check_target(fresh, None, rec.price_gbp)
@@ -147,6 +147,14 @@ class Tracker:
             "INSERT INTO observations (listing_id, run_id, seen_at, price_gbp, mileage, source, raw) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (listing_id, run_id, stamp, rec.price_gbp, rec.mileage, source, json.dumps(raw, default=str)),
         )
+
+    def _alert_wanted(self, rec: CarRecord, search: dict) -> bool:
+        """A new car alerts unless its search is a reference search. A reference search can still alert for the cars
+        named in `alert_car` (e.g. every Volvo diesel is kept as reference data, but only new D4s alert)."""
+        if not search.get("reference"):
+            return True
+        wanted = self.cfg.search_cars({"car": search.get("alert_car")})
+        return any(car_accepts(c, rec, search) for c in wanted)
 
     def _relisted(self, listing, kind: str, search_name: str | None) -> None:
         prev = self.conn.execute(

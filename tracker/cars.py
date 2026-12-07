@@ -4,7 +4,7 @@ Each car has words its adverts must mention (`match`), words that rule an advert
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
 B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
 Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5 NC, NB1/NB2 for the MX-5 NB,
-Series 1/Series 2 and R3 for the RX-8).
+Series 1/Series 2 and R3 for the RX-8, and the model (V40, XC60, ...) for the Volvo D4).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -236,6 +236,23 @@ DEFAULT_CARS = [
             {"label": "Series 1", "match": r"\b(series\s?1|s1)\b", "year_from": 2003, "year_to": 2008},
             {"label": "Series 2", "match": r"\b(series\s?2|s2|r3)\b", "year_from": 2009, "year_to": 2012},
         ],
+    ),
+    # Volvo D4: the 2.0 diesel badge across every Volvo model (Fin, 2026-12-07: "all", plus other Volvos as reference
+    # data). The 5-cylinder D4 (2010-2014, also a 2.4 in the XC60/XC90/V70/S80) and the 4-cylinder Drive-E D4 (2014
+    # on, Euro 6) until the B4 mild hybrid replaced it in 2020-2021. Alpina also sells a D4 (BMW 4 Series), so Alpina
+    # and BMW are ruled out. Split by model; longer names come first so "V60 Cross Country" isn't filed as V60.
+    Car(
+        name="Volvo D4",
+        match=[r"\bd4\b"],
+        exclude=["alpina", "bmw", r"\bbiturbo\b", r"\b[bt][3-8]\b", r"\bd[235]\b"],
+        year_from=2010,
+        year_to=2021,
+        variants={
+            "V40 Cross Country": r"\bv40\s?(cross\s?country|cc)\b", "V60 Cross Country": r"\bv60\s?(cross\s?country|cc)\b",
+            "V90 Cross Country": r"\bv90\s?(cross\s?country|cc)\b",
+            **{m.upper(): rf"\b{m}\b" for m in ("v40", "s60", "v60", "v70", "xc60", "xc70", "xc90", "s80", "s90", "v90",
+                                                "xc40")},
+        },
     ),
 ]
 
