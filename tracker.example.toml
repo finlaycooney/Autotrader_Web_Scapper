@@ -745,6 +745,277 @@ alert_new = true
 # require = ["997"]
 # exclude = ["turbo", "gt3"]
 
+
+# ---------------------------------------------------------------- Volvo D4 (2026-12-07)
+# The 2.0 diesel D4 in every Volvo model, plus the other Volvos as reference data (Fin, 2026-12-07). These are
+# reference searches: every car they find trains the price model, but only the D4s show on the dashboard, and only
+# new D4s alert (alert_car). No site filters by engine, so the PistonHeads searches read every diesel of each model
+# (fuel-type=DSL; PistonHeads' "keywords" didn't narrow it and it has no year filter). About 90 pages in all, so
+# [sites.pistonheads] max_page_loads needs room for them. ULEZ: the dashboard's Notes read "Euro 5"/"Euro 6" from the
+# title where it's there, otherwise the year.
+
+# PistonHeads: diesel V40s (make-id=55, model-id=646: 266 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-v40-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=646&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 18
+alert_new = true
+
+# PistonHeads: diesel V60s (make-id=55, model-id=647: 157 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-v60-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=647&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 11
+alert_new = true
+
+# PistonHeads: diesel S60s (make-id=55, model-id=645: 38 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-s60-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=645&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 4
+alert_new = true
+
+# PistonHeads: diesel V70s (make-id=55, model-id=648: 31 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-v70-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=648&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 3
+alert_new = true
+
+# PistonHeads: diesel XC60s (make-id=55, model-id=1184: 407 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-xc60-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=1184&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 27
+alert_new = true
+
+# PistonHeads: diesel XC70s (make-id=55, model-id=283: 38 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-xc70-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=283&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 4
+alert_new = true
+
+# PistonHeads: diesel XC90s (make-id=55, model-id=620: 206 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-xc90-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=620&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 14
+alert_new = true
+
+# PistonHeads: diesel S80s (make-id=55, model-id=1016: 7 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-s80-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=1016&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 2
+alert_new = true
+
+# PistonHeads: diesel S90s (make-id=55, model-id=2970: 45 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-s90-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=2970&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 4
+alert_new = true
+
+# PistonHeads: diesel V90s (make-id=55, model-id=2971: 77 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-v90-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=2971&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 6
+alert_new = true
+
+# PistonHeads: diesel XC40s (make-id=55, model-id=2972: 122 cars on 2026-12-07).
+[[searches]]
+name = "pistonheads-volvo-xc40-diesel"
+site = "pistonheads"
+url = "https://www.pistonheads.com/buy/search?make-id=55&model-id=2972&fuel-type=DSL"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 9
+alert_new = true
+
+# AA Cars: the latest few cars on each model page (all fuels), 1 page each.
+[[searches]]
+name = "theaa-volvo-v40"
+site = "theaa"
+make = "Volvo"
+model = "V40"               # /used-cars/volvo/v40
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-s60"
+site = "theaa"
+make = "Volvo"
+model = "S60"               # /used-cars/volvo/s60
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-v60"
+site = "theaa"
+make = "Volvo"
+model = "V60"               # /used-cars/volvo/v60
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-v70"
+site = "theaa"
+make = "Volvo"
+model = "V70"               # /used-cars/volvo/v70
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-xc60"
+site = "theaa"
+make = "Volvo"
+model = "XC60"               # /used-cars/volvo/xc60
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-xc70"
+site = "theaa"
+make = "Volvo"
+model = "XC70"               # /used-cars/volvo/xc70
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-xc90"
+site = "theaa"
+make = "Volvo"
+model = "XC90"               # /used-cars/volvo/xc90
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-s90"
+site = "theaa"
+make = "Volvo"
+model = "S90"               # /used-cars/volvo/s90
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-v90"
+site = "theaa"
+make = "Volvo"
+model = "V90"               # /used-cars/volvo/v90
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "theaa-volvo-xc40"
+site = "theaa"
+make = "Volvo"
+model = "XC40"               # /used-cars/volvo/xc40
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+# Cazoo: one model page each (/cars/volvo/xc60/). Runs only in the scheduled runs on Fin's Mac.
+[[searches]]
+name = "cazoo-volvo-v40"
+site = "cazoo"
+make = "Volvo"
+model = "V40"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-volvo-v60"
+site = "cazoo"
+make = "Volvo"
+model = "V60"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-volvo-xc60"
+site = "cazoo"
+make = "Volvo"
+model = "XC60"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-volvo-xc90"
+site = "cazoo"
+make = "Volvo"
+model = "XC90"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
+[[searches]]
+name = "cazoo-volvo-v90"
+site = "cazoo"
+make = "Volvo"
+model = "V90"
+reference = true
+alert_car = "Volvo D4"
+max_pages = 1
+alert_new = true
+
 # ---------------------------------------------------------------------------------------------------------------
 # Reference searches: similar cars collected to train the price model (so a car with few adverts can learn from
 # thousands of others). `reference = true` keeps them off the dashboard, deal scores and alerts unless one turns

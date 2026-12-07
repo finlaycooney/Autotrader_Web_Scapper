@@ -28,6 +28,9 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
   model-id=415 (/buy/mazda/mx-5-mk3, "Search 101 cars" on 2026-12-06), soft top and Roadster Coupe together.
   "MX-5 Mk2" (the NB) is model-id=1273 (/buy/mazda/mx-5-mk2, 14 cars on 2026-12-06). The RX-8 is model-id=419
   (/buy/mazda/rx-8, 6 cars on 2026-12-06).
+- Volvo is make-id=55 (5,294 cars, 1,438 diesels on 2026-12-07). Model ids: V40 646, S60 645, V60 647, V70 648,
+  XC60 1184, XC70 283, XC90 620, S80 1016, S90 2970, V90 2971, XC40 2972. There is no engine or year filter, and
+  `keywords=` barely narrows the results, so a D4 search reads every diesel of a model and the car rules pick the D4s.
 """
 from __future__ import annotations
 
@@ -47,7 +50,7 @@ log = logging.getLogger("tracker")
 
 # From the "Search N cars" links on the site's make and model pages (/buy/bmw, /buy/alpina/b3, ...), 2026-12-04.
 # PistonHeads files Alpinas as their own make, not under BMW.
-MAKE_IDS = {"aston martin": 14, "audi": 15, "bmw": 17, "mazda": 34, "alpina": 2904}
+MAKE_IDS = {"aston martin": 14, "audi": 15, "bmw": 17, "mazda": 34, "volvo": 55, "alpina": 2904}
 # PistonHeads splits some models by body style. Keys are lower-case model names a search can use as `model_id`.
 # BMW has no 335 model: the F30 is "3 Series F30 [12-19]", model-id=1706, and fuel-type=PTL narrows it to petrol.
 MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d3": 2908,

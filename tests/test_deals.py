@@ -169,3 +169,9 @@ def test_backfill_obeys_robots_and_allow_details(tmp_path):
     cfg.sites["autotrader"].allow_details = False
     off = FakeFetcher({})
     assert Tracker(conn, cfg, "autotrader", off).backfill_details(10) == (0, 0) and not off.requested
+
+
+def test_ulez_reads_the_euro_standard_in_the_title():
+    assert deals.ulez_status({"year": 2014, "title": "Volvo V40 2.0 D4 R-Design Euro 6 (s/s) 5dr"}) is None
+    assert deals.ulez_status({"year": 2016, "title": "Volvo V70 1.6 D2 Business Edition Euro 5 5dr"}) == "charged"
+    assert deals.ulez_status({"year": 2013, "title": "Volvo XC60 D4 SE Lux"}) == "charged"

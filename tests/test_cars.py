@@ -451,3 +451,13 @@ def test_mazda_rx8_urls():
     ph = get_adapter("pistonheads")
     assert ph.search_url({"make": "Mazda", "model_id": "Mazda RX-8"}, 1, ph.default_base_url) == \
         "https://www.pistonheads.com/buy/search?make-id=34&model-id=419"
+
+
+def test_volvo_d4():
+    d4 = cars.by_name(cars.DEFAULT_CARS, "Volvo D4")
+    assert d4.accepts(["Volvo V90 2.0 D4 Inscription Auto Euro 6 (s/s) 5dr"], 2017)
+    assert d4.split(["Volvo V60 Cross Country D4 AWD"], 2016) == "V60 Cross Country"
+    assert d4.split(["Volvo XC60 D4 SE Lux"], 2012) == "XC60"
+    assert not d4.accepts(["Volvo XC90 2.0 D5 PowerPulse Momentum"], 2016)
+    assert not d4.accepts(["BMW Alpina D4 Biturbo Coupe"], 2016)
+    assert cars.classify(cars.DEFAULT_CARS, ["Volvo XC60 2.0 D4 R-Design"], 2016) == "Volvo D4"

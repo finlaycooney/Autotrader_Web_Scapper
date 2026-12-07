@@ -39,7 +39,8 @@ DEFAULTS = {
     "alert_min_pct": 8.0,       # ... and at least this % below its fair price
 }
 
-DIESEL = re.compile(r"\b(diesel|tdi|d3|\d{3}d|\d\.\dd)\b", re.I)
+DIESEL = re.compile(r"\b(diesel|tdi|d[2-5]|\d{3}d|\d\.\dd)\b", re.I)  # d2-d5: Volvo diesels and the Alpina D3
+EURO = re.compile(r"\beuro\s?([1-6])\b", re.I)  # sites such as PistonHeads put the emissions standard in the title
 EVENT_KINDS = ("price_drop", "relisted", "back")
 
 MARKET_SQL = f"""
@@ -135,6 +136,10 @@ def ulez_status(row) -> str | None:
         return None
     year = int(year)
     if is_diesel(row):
+        euro = next((m for t in (row.get("title"), row.get("subtitle")) if isinstance(t, str)
+                     for m in EURO.findall(t)), None)
+        if euro:  # the title's own Euro standard beats the year (Volvo's Drive-E D4 was Euro 6 from 2014)
+            return None if euro == "6" else "charged"
         return "charged" if year <= 2014 else "check" if year == 2015 else None
     return "check" if year < 2006 else None
 
