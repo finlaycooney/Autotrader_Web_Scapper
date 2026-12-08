@@ -39,7 +39,7 @@ DEFAULTS = {
     "alert_min_pct": 8.0,       # ... and at least this % below its fair price
 }
 
-DIESEL = re.compile(r"\b(diesel|tdi|d[2-5]|\d{3}d|\d\.\dd)\b", re.I)  # d2-d5: Volvo diesels and the Alpina D3
+DIESEL = re.compile(r"\b(diesel|tdi|d[2-5]|\d{3}d|\d\.\dd|skyactiv-?d|citd)\b", re.I)  # d2-d5: Volvo/Alpina; skyactiv-d, citd: Mazda
 EURO = re.compile(r"\beuro\s?([1-6])\b", re.I)  # sites such as PistonHeads put the emissions standard in the title
 EVENT_KINDS = ("price_drop", "relisted", "back")
 

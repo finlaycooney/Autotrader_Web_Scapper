@@ -175,3 +175,7 @@ def test_ulez_reads_the_euro_standard_in_the_title():
     assert deals.ulez_status({"year": 2014, "title": "Volvo V40 2.0 D4 R-Design Euro 6 (s/s) 5dr"}) is None
     assert deals.ulez_status({"year": 2016, "title": "Volvo V70 1.6 D2 Business Edition Euro 5 5dr"}) == "charged"
     assert deals.ulez_status({"year": 2013, "title": "Volvo XC60 D4 SE Lux"}) == "charged"
+
+
+def test_skyactiv_d_is_diesel():
+    assert deals.is_diesel({"title": "Mazda 6 2.2 SKYACTIV-D SE-L Nav"})

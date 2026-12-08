@@ -4,7 +4,8 @@ Each car has words its adverts must mention (`match`), words that rule an advert
 model years, and an optional split used by the dashboard to tell versions apart (Coupe/Volante for the DB9,
 B3/D3 and Saloon/Touring for the Alpinas, M Sport or not for the 335i, B8/B8.5 and Saloon/Avant for the
 Audi S4, NC1/NC2/NC3 and soft top/Roadster Coupe for the MX-5 NC, NB1/NB2 for the MX-5 NB,
-Series 1/Series 2 and R3 for the RX-8, and the model (V40, XC60, ...) for the Volvo D4).
+Series 1/Series 2 and R3 for the RX-8, the model (V40, XC60, ...) for the Volvo D4, and GG/GH/GJ/GL, MPS and Saloon/Hatchback/Estate for the
+Mazda 6).
 
 A saved search names its car with `car = "BMW 335i (F30)"`. The runner then keeps only the adverts that pass
 that car's rules, and the dashboard files every car from that search under it. Cars that came in without a
@@ -253,6 +254,23 @@ DEFAULT_CARS = [
             **{m.upper(): rf"\b{m}\b" for m in ("v40", "s60", "v60", "v70", "xc60", "xc70", "xc90", "s80", "s90", "v90",
                                                 "xc40")},
         },
+    ),
+    # Mazda 6: every generation (Fin, 2026-12-08, "add the mazda6"), petrol and diesel. GG 2002-2007 (with the MPS),
+    # GH 2008-2012, GJ 2013-2017 and the GL facelift from 2018 until UK sales ended. Saloon, hatchback (GG/GH only)
+    # and estate ("Tourer"). Sites write it "Mazda 6" or "Mazda6"; the 2025 electric Mazda 6e is a different car.
+    Car(
+        name="Mazda 6",
+        match=["mazda 6"],  # also matches "Mazda6", but not "Mazda 6e" or "Mazda 626"
+        exclude=[r"\b6e\b"],
+        year_from=2002,
+        variants={"MPS": r"\bmps\b"},
+        bodies={"Estate": r"\b(estate|tourer|wagon)\b", "Hatchback": r"\bhatch(back)?\b", "Saloon": r"\b(saloon|4\s?dr)\b"},
+        generations=[
+            {"label": "GG", "match": r"\bgg\b", "year_from": 2002, "year_to": 2007},
+            {"label": "GH", "match": r"\bgh\b", "year_from": 2008, "year_to": 2012},
+            {"label": "GJ", "match": r"\bgj\b", "year_from": 2013, "year_to": 2017},
+            {"label": "GL", "match": r"\bgl\b", "year_from": 2018, "year_to": None},
+        ],
     ),
 ]
 

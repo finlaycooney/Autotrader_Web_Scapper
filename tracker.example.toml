@@ -1094,3 +1094,45 @@ exclude_senders = ["comms@info.autotrader.co.uk"]   # Autotrader's marketing new
 lookback_days = 30
 search_name = "autotrader-db9-alerts"   # how these cars are grouped in the dashboard
 alert_new = true
+
+# ---------------------------------------------------------------- Mazda 6 (2026-12-08)
+# Every generation from 2002 (GG, GH, GJ, GL), petrol and diesel, saloon, hatchback and estate. Classic Trader's Mazda 6
+# page had no cars on 2026-12-08 and CarGurus reads one page per run in turn, so neither has a search.
+
+# PistonHeads: "Mazda6" (make-id=34, model-id=1216: 163 cars on 2026-12-08).
+[[searches]]
+name = "pistonheads-mazda6"
+site = "pistonheads"
+car = "Mazda 6"
+url = "https://www.pistonheads.com/buy/search?make-id=34&model-id=1216"
+max_pages = 10
+alert_new = true
+
+# Parkers: every Mazda 6 on one model page (/mazda/6/for-sale/, "219 cars" on 2026-12-08).
+[[searches]]
+name = "parkers-mazda6"
+site = "parkers"
+car = "Mazda 6"
+url = "https://www.parkers.co.uk/mazda/6/for-sale/"
+max_pages = 1
+alert_new = true
+
+# AA Cars: the latest few (/used-cars/mazda/6, 135 cars on 2026-11-30; robots.txt allows model pages).
+[[searches]]
+name = "theaa-mazda6"
+site = "theaa"
+make = "Mazda"
+model = "6"
+car = "Mazda 6"
+max_pages = 1
+alert_new = true
+
+# Cazoo: one page, /cars/mazda/mazda6/ (226 cars on 2026-12-08). Runs only on Fin's Mac.
+[[searches]]
+name = "cazoo-mazda6"
+site = "cazoo"
+make = "Mazda"
+model = "Mazda6"
+car = "Mazda 6"
+max_pages = 1
+alert_new = true
