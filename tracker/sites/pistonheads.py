@@ -27,7 +27,8 @@ Checked on 2026-11-29 (from the cloud, through a text-only web reader, not a rea
 - Mazda is make-id=34 (about 3,100 cars). PistonHeads splits the MX-5 by generation: "MX-5 Mk3" (the NC) is
   model-id=415 (/buy/mazda/mx-5-mk3, "Search 101 cars" on 2026-12-06), soft top and Roadster Coupe together.
   "MX-5 Mk2" (the NB) is model-id=1273 (/buy/mazda/mx-5-mk2, 14 cars on 2026-12-06). The RX-8 is model-id=419
-  (/buy/mazda/rx-8, 6 cars on 2026-12-06).
+  (/buy/mazda/rx-8, 6 cars on 2026-12-06). The Mazda 6 is "Mazda6", model-id=1216 (/buy/mazda/mazda6, 163 cars on
+  2026-12-08), every generation and body together.
 - Volvo is make-id=55 (5,294 cars, 1,438 diesels on 2026-12-07). Model ids: V40 646, S60 645, V60 647, V70 648,
   XC60 1184, XC70 283, XC90 620, S80 1016, S90 2970, V90 2971, XC40 2972. There is no engine or year filter, and
   `keywords=` barely narrows the results, so a D4 search reads every diesel of a model and the car rules pick the D4s.
@@ -57,7 +58,8 @@ MODEL_IDS = {"db9 coupe": 218, "db9 volante": 1162, "alpina b3": 3287, "alpina d
              "audi s4": 230,  # every S4 generation, saloon and Avant together (no separate Avant model), 2026-12-06
              "mazda mx-5 mk3": 415,  # the NC, soft top and Roadster Coupe together, 2026-12-06
              "mazda mx-5 mk2": 1273,  # the NB, 2026-12-06
-             "mazda rx-8": 419}
+             "mazda rx-8": 419,
+             "mazda6": 1216}  # every generation and body, 2026-12-08
 
 SELLER_RE = re.compile(r"\b(Trade seller|Private(?: seller)?)\b", re.I)
 PHONE_RE = re.compile(r"^\+?[\d\s]{9,}$")

@@ -461,3 +461,27 @@ def test_volvo_d4():
     assert not d4.accepts(["Volvo XC90 2.0 D5 PowerPulse Momentum"], 2016)
     assert not d4.accepts(["BMW Alpina D4 Biturbo Coupe"], 2016)
     assert cars.classify(cars.DEFAULT_CARS, ["Volvo XC60 2.0 D4 R-Design"], 2016) == "Volvo D4"
+
+
+def test_mazda6():
+    m6 = cars.by_name(cars.DEFAULT_CARS, "Mazda 6")
+    assert m6.accepts(["Mazda 6 2.2 SKYACTIV-D Sport Nav Tourer Auto Euro 6 (s/s) 5dr"], 2015)
+    assert m6.accepts(["Mazda Mazda6 GT Sport TOP OF THE RANGE"], 2023)
+    assert m6.split(["Mazda 6 2.2 SKYACTIV-D Sport Nav Tourer Auto Euro 6 (s/s) 5dr"], 2015) == "GJ Estate"
+    assert m6.split(["Mazda 6 2.0 SKYACTIV-G SE-L Nav Euro 6 (s/s) 4dr"], 2019) == "GL Saloon"
+    assert m6.split(["Mazda 6 2.3 MPS 4dr"], 2006) == "MPS GG Saloon"
+    assert m6.split(["Mazda 6 2.0 TS2 5dr Hatchback"], 2010) == "GH Hatchback"
+    assert not m6.accepts(["Mazda 6e Takumi Plus"], 2025)
+    assert not m6.accepts(["Mazda 626 2.0 GLX"], 1999)
+    assert not m6.accepts(["Mazda CX-60 2.5 PHEV Homura"], 2023)
+    assert cars.classify(cars.DEFAULT_CARS, ["Mazda 6 2.0 SE-L Nav"], 2016) == "Mazda 6"
+
+
+def test_mazda6_urls():
+    ph = get_adapter("pistonheads")
+    assert ph.search_url({"make": "Mazda", "model_id": "Mazda6"}, 1, ph.default_base_url) == \
+        "https://www.pistonheads.com/buy/search?make-id=34&model-id=1216"
+    aa = get_adapter("theaa")
+    assert aa.search_url({"make": "Mazda", "model": "6"}, 1, aa.default_base_url) == "https://www.theaa.com/used-cars/mazda/6"
+    cz = get_adapter("cazoo")
+    assert cz.search_url({"make": "Mazda", "model": "Mazda6"}, 1, cz.default_base_url).rstrip("/").endswith("/cars/mazda/mazda6")
