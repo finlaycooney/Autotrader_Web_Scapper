@@ -108,6 +108,20 @@ def dvsa(tmp_path):
         z.writestr("dft_test_result_extracts_2025/dft_test_result_extract_202501.csv", "\n".join(jan) + "\n")
         z.writestr("dft_test_result_extracts_2025/dft_test_result_extract_202502.csv", "\n".join(feb))
 
+    items = ["test_id,rfr_id,rfr_type_code,mot_test_rfr_location_type_id,dangerous_mark,completed_date",
+             "2,100,F,1,,2025-01-05T10:00:00.000Z", "2,101,A,1,,2025-01-05T10:00:00.000Z",
+             "999,100,F,1,,2025-01-05T10:00:00.000Z"]
+    with zipfile.ZipFile(tmp_path / "dft_test_item_extracts_2025.zip", "w", zipfile.ZIP_STORED) as z:
+        z.writestr("dft_test_item_extracts_2025/dft_test_item_extract_202501.csv", "\n".join(items) + "\n")
+    (tmp_path / "dft_item_group_extract.csv").write_text(
+        "test_item_id,test_class_id,parent_id,test_item_set_section_id,item_name\n"
+        "0,4,0,0,Vehicle\n5430,4,0,5430,Brakes\n600,4,5430,5430,Brake disc\n600,1,0,0,Bike disc\n")
+    (tmp_path / "dft_item_detail_extract.csv").write_text(
+        "rfr_id,test_class_id,test_item_id,minor_item,rfr_deficiency_category,rfr_desc,rfr_loc_marker,"
+        "rfr_insp_manual_desc,rfr_advisory_text,test_item_set_section_id\n"
+        "100,4,600,N,Major,significantly worn,N,x,\"\",5430\n"
+        "101,4,600,N,Advisory,worn,N,x,slightly worn,5430\n")
+
     class Ranged(SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -141,15 +155,67 @@ def test_ingest_streams_filters_and_skips_months_already_read(dvsa, tmp_path):
     conn = db.connect(tmp_path / "t.db")
     out = []
     t = mot.ingest(conn, mot.DEFAULT_GROUPS, [2025, 2024], progress=out.append, base_url=dvsa)
-    assert t["files"] == 2 and t["rows_kept"] == 3 and t["rows_read"] == 5
+    assert t["files"] == 3 and t["rows_kept"] == 3 and t["items_kept"] == 2
     assert any("2024: no file" in o for o in out)
     got = conn.execute("SELECT grp, test_id, mileage FROM mot_tests ORDER BY test_id").fetchall()
     assert [tuple(r) for r in got] == [("Mazda RX-8", 1, 150_000), ("BMW 335i (F30)", 2, 99_000),
                                        ("BMW 335i (F30)", 3, 99_010)]
-    assert mot.ingest(conn, mot.DEFAULT_GROUPS, [2025], progress=out.append, base_url=dvsa)["skipped"] == 2
+    fails = mot.failure_reasons(conn, "BMW 335i (F30)")
+    assert list(fails["reason"]) == ["Brake disc: significantly worn"] and fails["section"].iloc[0] == "Brakes"
+    assert fails["share"].iloc[0] == 0.5   # two first tests (Jan and Feb), one failed on this
+    advis = mot.failure_reasons(conn, "BMW 335i (F30)", "advisory")
+    assert list(advis["reason"]) == ["Brake disc: slightly worn"]
+    assert mot.ingest(conn, mot.DEFAULT_GROUPS, [2025], progress=out.append, base_url=dvsa)["skipped"] == 3
     # Changing the groups reads the months again, and drops rows of groups that are gone.
     only_rx8 = [g for g in mot.DEFAULT_GROUPS if g.name == "Mazda RX-8"]
-    assert mot.ingest(conn, only_rx8, [2025], progress=out.append, base_url=dvsa)["files"] == 2
+    assert mot.ingest(conn, only_rx8, [2025], progress=out.append, base_url=dvsa)["files"] == 3
     assert conn.execute("SELECT COUNT(*) FROM mot_tests").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM mot_items").fetchone()[0] == 0
     s = mot.summary(conn)
     assert s.overview.iloc[0]["passed_150k"] == 1.0
+
+
+def ages_frame():
+    """200 cars of one group, first used 2015, all tested in 2025: car i has i * 500 miles."""
+    return pd.DataFrame({"grp": "G", "vehicle_id": range(1, 201), "test_date": "2025-01-01", "test_type": "NT",
+                         "result": "P", "mileage": [i * 500 for i in range(1, 201)], "first_use": "2015-01-01"})
+
+
+def test_mileage_by_age_and_typical_mileage():
+    t = mot.mileage_by_age(ages_frame())
+    assert list(t["age"]) == [10] and t["cars"].iloc[0] == 200
+    assert t["q50"].iloc[0] == pytest.approx(50_250, abs=100)
+    assert t["miles_per_year"].iloc[0] == pytest.approx(5_025, rel=0.01)
+    tm = mot.TypicalMileage(t)
+    assert tm.typical("G", 9.6) == t["q50"].iloc[0]          # nearest age
+    assert tm.percentile("G", 10, 50_250) == pytest.approx(50, abs=1)
+    assert tm.percentile("G", 10, 1_000) == 2.5 and tm.percentile("G", 10, 500_000) == 97.5
+    assert tm.typical("Nope", 10) is None
+    assert "High" in mot.mileage_note(95) and "Low" in mot.mileage_note(5) and "Typical" in mot.mileage_note(50)
+
+
+def test_advert_percentiles_pick_the_group_by_car_and_fuel():
+    t = pd.DataFrame([{"grp": n, "age": 10, "cars": 50, "miles_per_year": 1,
+                       **{f"q{int(q * 100):02d}": int(q * 100_000) * (2 if n == "Alpina D3" else 1)
+                          for q in mot.QUANTILES}} for n in ("Alpina B3", "Alpina D3")])
+    ads = pd.DataFrame({"car": ["Alpina B3/D3", "Alpina B3/D3", "Alpina B3/D3", "Ford"],
+                        "fuel": ["Petrol", "Diesel", None, "Petrol"], "year": [2014, 2014, 2014, 2014],
+                        "last_mileage": [50_000, 50_000, 50_000, 50_000]})
+    p = mot.advert_mileage_percentiles(ads, mot.TypicalMileage(t), mot.DEFAULT_GROUPS, pd.Timestamp("2025-01-01"))
+    assert p.iloc[0] == pytest.approx(50) and p.iloc[1] == pytest.approx(25)
+    assert p.iloc[2:].isna().all()
+
+
+def test_survival_counts_cars_back_the_next_year():
+    rows = []
+    for vid in range(1, 11):   # 10 cars tested in 2024 (and every month of both years is present)
+        rows.append(dict(grp="G", vehicle_id=vid, test_date="2024-03-01", first_use="2010-01-01"))
+        if vid <= 7:
+            rows.append(dict(grp="G", vehicle_id=vid, test_date="2025-03-01", first_use="2010-01-01"))
+    for m in range(1, 13):
+        for y in (2024, 2025):
+            rows.append(dict(grp="Other", vehicle_id=1000 + m, test_date=f"{y}-{m:02d}-15", first_use="2018-01-01"))
+    s = mot.survival(pd.DataFrame(rows))
+    g = s[s["grp"] == "G"].iloc[0]
+    assert (g["first_year"], g["tested"], g["back"], g["year"]) == (2010, 10, 7, 2024)
+    assert mot.survival_overall(s[s["grp"] == "G"])["share_back"].iloc[0] == 0.7
