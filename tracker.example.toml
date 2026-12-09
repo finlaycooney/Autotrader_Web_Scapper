@@ -1049,7 +1049,7 @@ name = "ref-pistonheads-audi-s5"       # model-id=251, 153 cars on 2026-12-06; t
 site = "pistonheads"
 url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=251"
 reference = true
-max_pages = 10
+max_pages = 12
 
 [[searches]]
 name = "ref-pistonheads-v8-vantage-coupe"   # model-id=222, 99 cars on 2026-12-06
@@ -1099,13 +1099,13 @@ alert_new = true
 # Every generation from 2002 (GG, GH, GJ, GL), petrol and diesel, saloon, hatchback and estate. Classic Trader's Mazda 6
 # page had no cars on 2026-12-08 and CarGurus reads one page per run in turn, so neither has a search.
 
-# PistonHeads: "Mazda6" (make-id=34, model-id=1216: 163 cars on 2026-12-08).
+# PistonHeads: "Mazda6" (make-id=34, model-id=1216: 163 cars on 2026-12-08, 16 a page, so 11 pages).
 [[searches]]
 name = "pistonheads-mazda6"
 site = "pistonheads"
 car = "Mazda 6"
 url = "https://www.pistonheads.com/buy/search?make-id=34&model-id=1216"
-max_pages = 10
+max_pages = 12
 alert_new = true
 
 # Parkers: every Mazda 6 on one model page (/mazda/6/for-sale/, "219 cars" on 2026-12-08).
