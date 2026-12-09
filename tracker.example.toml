@@ -1049,7 +1049,7 @@ name = "ref-pistonheads-audi-s5"       # model-id=251, 153 cars on 2026-12-06; t
 site = "pistonheads"
 url = "https://www.pistonheads.com/buy/search?make-id=15&model-id=251"
 reference = true
-max_pages = 12
+max_pages = 10
 
 [[searches]]
 name = "ref-pistonheads-v8-vantage-coupe"   # model-id=222, 99 cars on 2026-12-06
